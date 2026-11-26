@@ -23,7 +23,7 @@ function tag(xml, name) {
 function cleanText(v) {
   if (v == null) return null;
   var t = decodeXml(String(v)).replace(/<[^>]+>/g, '').replace(/\r\n?/g, '\n');
-  t = t.split('\n').map(function (l) { return l.replace(/\s+$/, '').replace(/^ (?=[A-GQ]\) )/, ''); }).join('\n');
+  t = t.split('\n').map(function (l) { return l.replace(/\s+$/, '').replace(/^\s+(?=[A-GQ]\))/, ''); }).join('\n');
   return t.replace(/^\n+|\n+$/g, '') || null;
 }
 
@@ -84,6 +84,7 @@ function parseFnsMessage(xml, props) {
     }
     if (!icao && location && /^[A-Z]{4}$/.test(location)) icao = location;
     if (!icao && location && /^[A-Z]{3}$/.test(location)) icao = 'K' + location; // CONUS heuristic
+    if (!icao && location) icao = location; // FAA LID without ICAO code (e.g. S30)
     var start = toIso(tag(b, 'effectiveStart'));
     var endRaw = tag(b, 'effectiveEnd');
     var end = toIso(endRaw);

@@ -160,5 +160,6 @@ setInterval(flush, 20000);
 setInterval(function () { prune(); }, 600000);
 process.on('SIGTERM', function () { try { flush(); } catch (e) {} process.exit(0); });
 process.on('uncaughtException', function (e) { log('uncaught', e && e.stack); try { flush(); } catch (x) {} process.exit(1); });
-prune(); writeStatus(); log('listener start pid', process.pid, 'active', Object.keys(db).length);
+Object.keys(db).forEach(function (k) { mark(db[k].icao); }); // rewrite per-ICAO files on start
+prune(); flush(); log('listener start pid', process.pid, 'active', Object.keys(db).length);
 connect();

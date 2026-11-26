@@ -19,6 +19,7 @@ import {
   type LearnVote,
 } from "@/lib/notam-learn";
 import { AtisSheet } from "./AtisSheet";
+import { FirNotams } from "./FirNotams";
 import { AirportTabJump, Tabs, type TabKey } from "./Tabs";
 import { NOTAM_GROUP_LABELS, NOTAM_GROUP_ORDER } from "@/lib/notams-client";
 import { worstCategoryInFlightWindow } from "@/lib/taf";
@@ -403,10 +404,12 @@ function NotamCards({
   onOpenAtis,
   onJump,
   flash,
+  firs,
 }: {
   airports: AirportBriefing[];
   departureUtc: string;
   enrouteMinutes: number;
+  firs?: BriefingResponse["firs"];
 } & CardNav) {
   const winEndMin = enrouteMinutes + 60;
   const [prefs, setPrefs] = useState<LearnPrefs>(emptyLearnPrefs);
@@ -424,6 +427,7 @@ function NotamCards({
 
   return (
     <div className="space-y-4">
+      <FirNotams firs={firs} departureUtc={departureUtc} enrouteMinutes={enrouteMinutes} />
       <div className="flex justify-end">
         <LearnToggle on={learnOn} onToggle={() => commit({ ...prefs, learnOn: !learnOn })} />
       </div>
@@ -656,6 +660,7 @@ export function BriefingResults({ data }: { data: BriefingResponse }) {
             onOpenAtis={setAtisLink}
             onJump={onJump}
             flash={flash}
+            firs={data.firs}
           />
         )}
       </div>

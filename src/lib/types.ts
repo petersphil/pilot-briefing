@@ -90,6 +90,25 @@ export interface NotamItem {
   excluded?: boolean;
 }
 
+export type FirGroup = "airspace" | "navaids" | "obstacles" | "other";
+
+export interface FirNotamItem extends NotamItem {
+  number: string | null;
+  firGroup: FirGroup;
+  /** Within ~25 NM of a briefed airport, or area-wide (large radius). */
+  nearby: boolean;
+}
+
+export interface FirBriefing {
+  fir: string;
+  name: string;
+  /** Briefed airports inside this FIR. */
+  containsAirports: string[];
+  /** FIR-level NOTAMs (A) = FIR), de-duplicated. */
+  items: FirNotamItem[];
+  error?: string;
+}
+
 export interface AirportBriefing {
   airport: ResolvedAirport;
   metar: MetarData | null;
@@ -135,4 +154,6 @@ export interface BriefingResponse {
   notamSource: string;
   warnings: string[];
   coverageNote: string;
+  /** Canadian FIR (FIC) NOTAMs; absent in briefs saved before this existed. */
+  firs?: FirBriefing[];
 }

@@ -37,6 +37,8 @@ $RULES = array(
 if (!isset($RULES[$host])) fail(403, 'host not allowed');
 list($re, $ttl, $headers) = $RULES[$host];
 if (!preg_match($re, $path)) fail(403, 'path not allowed');
+// FIR-wide CFPS NOTAM lists (site=CZxx) are big and change slowly: cache 5 min.
+if ($host === 'plan.navcanada.ca' && isset($p['query']) && preg_match('/(^|&)site=CZ[A-Z]{2}(&|$)/', $p['query'])) $ttl = 300;
 
 $isSkyLink = ($host === 'skylink-api.p.rapidapi.com');
 $cacheKeyExtra = '';

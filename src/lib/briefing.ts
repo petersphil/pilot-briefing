@@ -1,6 +1,7 @@
 import { resolveLeg, resolveList, sortWestToEast } from "./airports";
 import { categoryFromMetar } from "./flightCategory";
 import { groupNotams, fetchNotams, type NotamFetchOptions } from "./notams";
+import { fetchFirBriefings, orderFirSections, withoutFirLevel } from "./fir-notams";
 import { buildTafSnapshots, horizonTimes } from "./taf";
 import { ensureTafFcsts } from "./taf-parse";
 import type { BriefingRequest, BriefingResponse, AirportBriefing } from "./types";
@@ -39,7 +40,7 @@ export async function buildBriefing(
   }
 
   const icaos = resolved.map((a) => a.icao);
-  const [metars, tafs, notamResult] = await Promise.all([
+  const [metars, tafs, notamResult, firRaw] = await Promise.all([
     fetchMetars(icaos).catch((e: Error) => {
       warnings.push(`METAR fetch failed: ${e.message}`);
       return new Map();
@@ -49,8 +50,16 @@ export async function buildBriefing(
       return new Map();
     }),
     fetchNotams(icaos, options),
+    // All Canadian FIRs, in parallel; partial results if one fails.
+    fetchFirBriefings(resolved).catch((e: Error) => {
+      warnings.push(`FIR NOTAM fetch failed: ${e.message}`);
+      return [];
+    }),
   ]);
   warnings.push(...notamResult.warnings);
+  const loadedFirs = new Set(firRaw.filter((f) => !f.error).map((f) => f.fir));
+  const failedFirs = firRaw.filter((f) => f.error).map((f) => `${f.fir} (${f.error})`);
+  if (failedFirs.length) warnings.push(`FIR NOTAMs unavailable: ${failedFirs.join(", ")}`);
 
   const sorted = sortWestToEast(resolved);
   const briefings: AirportBriefing[] = sorted.map((airport) => {
@@ -60,7 +69,8 @@ export async function buildBriefing(
     const taf = ensureTafFcsts(tafRaw);
     // Keep every NOTAM: the brief shows the grouped headings (groupNotams skips crane/birds/
     // wildlife; OTHER isn't a brief heading); "Show all NOTAMs" lists the rest.
-    const notams = notamResult.items.get(airport.icao) || [];
+    // FIR-level items (A) = FIR) move to the FIR section when that FIR loaded.
+    const notams = withoutFirLevel(notamResult.items.get(airport.icao) || [], loadedFirs);
     const errs: string[] = [];
     if (!metar) errs.push("No METAR");
     if (!taf) errs.push("No TAF");
@@ -87,5 +97,9 @@ export async function buildBriefing(
     notamSource: notamResult.source,
     warnings,
     coverageNote: COVERAGE_NOTE,
+    firs: orderFirSections(
+      firRaw,
+      resolved.map((a) => ({ icao: a.icao, notams: notamResult.items.get(a.icao) || [] }))
+    ),
   };
 }

@@ -2,6 +2,16 @@
  * Quick sanity checks for raw TAF parse + NOTAM classify + NOTAM display.
  * Run: npx --yes tsx scripts/sanity-taf-notams.ts
  */
+import {
+  aLocations,
+  buildFirSection,
+  dedupeByNumber,
+  firGroupForQcode,
+  isNearby,
+  parseNotamNumber,
+  parseQLine,
+  withoutFirLevel,
+} from "../src/lib/fir-notams";
 import { categoryFromTafPeriod } from "../src/lib/flightCategory";
 import {
   notamOverlapsFlightWindow,
@@ -141,6 +151,41 @@ assert(
     !notamOverlapsFlightWindow({ ...mk("2609230000", "2609230100"), start: "2026-09-22T17:00:00Z", end: null }, depNotam, 60),
     "B/C text overrides start/end fields"
   );
+}
+
+// --- FIR NOTAMs: Q-line, nearby filter, grouping, de-dup ---
+{
+  const q = parseQLine("(R1124/26 NOTAMN\nQ) CZEG/QOLAS/IV/M/E/000/030/5617N12102W002\nA) CZEG B) 2611261900 C) 2611282100");
+  assert(!!q && q.fir === "CZEG" && q.radiusNm === 2 && Math.abs(q.lat! - 56.283) < 0.01 && q.lon! < -121, "parse Q-line coords/radius");
+  assert(firGroupForQcode("QOLAS") === "obstacles" && firGroupForQcode("QRTCA") === "airspace" && firGroupForQcode("QNVAS") === "navaids" && firGroupForQcode("QFAXX") === "other", "FIR subject groups");
+  const cyyc = { icao: "CYYC", lat: 51.1139, lon: -114.0203 };
+  const near = parseQLine("Q) CZEG/QOBCE/IV/M/AE/000/037/5106N11400W005")!; // ~1 NM from CYYC
+  const far = parseQLine("Q) CZEG/QOBCE/IV/M/AE/000/037/5617N12102W002")!; // Fort St John area
+  const wide = parseQLine("Q) CZEG/QWLLW/IV/NBO/W/000/623/5946N12838W224")!;
+  assert(isNearby(near, [cyyc]) && !isNearby(far, [cyyc]) && isNearby(wide, [cyyc]), "nearby: 25 NM / far / area-wide");
+  const items = [
+    { text: "(A0001/26 NOTAMN\nQ) CZEG/QOLAS/IV/M/E/000/030/5617N12102W002\nA) CZEG B) 2611261900 C) 2611282100" },
+    { text: "(A0002/26 NOTAMR A0001/26\nQ) CZEG/QOLAS/IV/M/E/000/030/5617N12102W002\nA) CZEG B) 2611261900 C) 2611282100" },
+    { text: "(A0003/26 NOTAMN\nQ) CZEG/QOLAS/IV/M/E/000/030/5617N12102W002\nA) CZEG B) 2611261900 C) PERM" },
+    { text: "(A0004/26 NOTAMC A0003/26\nQ) CZEG/QOLAS/IV/M/E/000/030/5617N12102W002\nA) CZEG B) 2611261900" },
+    { text: "(A0005/26 NOTAMN\nQ) CZEG/QOLAS/IV/M/E/000/030/5617N12102W002\nA) CZEG B) 2611261900 C) PERM" },
+  ];
+  const d = dedupeByNumber(items).map((n) => parseNotamNumber(n.text)!.number);
+  assert(d.join(",") === "A0002/26,A0005/26", `de-dup keeps latest replacement, drops cancelled (got ${d})`);
+  assert(aLocations("A) CZVR CZEG B) 2611261900").join(" ") === "CZVR CZEG", "A) multi-location");
+  const sec = buildFirSection(
+    "CZEG",
+    [
+      { id: "1", icao: "CZEG", raw: "", group: "other", text: "(B0001/26 NOTAMN\nQ) CZEG/QOBCE/IV/M/AE/000/037/5106N11400W005\nA) CZEG B) 2611261900 C) PERM\nE) CRANE" },
+      { id: "2", icao: "CZEG", raw: "", group: "other", text: "(B0002/26 NOTAMN\nQ) CZEG/QMRLC/IV/NBO/A/000/999/5107N11401W005\nA) CYYC B) 2611261900 C) PERM\nE) RWY CLSD" },
+      { id: "3", icao: "CZEG", raw: "", group: "other", text: "(B0003/26 NOTAMN\nQ) CZEG/QOBCE/IV/M/AE/000/037/5617N12102W002\nA) CZEG B) 2611261900 C) PERM\nE) TOWER" },
+    ],
+    [cyyc],
+    new Set(["B0009/26"])
+  );
+  assert(sec.items.length === 2 && sec.containsAirports.join() === "CYYC", "FIR section: FIR-level only, contains CYYC");
+  assert(sec.items.filter((n) => n.nearby).length === 1, "FIR section: 1 nearby of 2");
+  assert(withoutFirLevel(sec.items, new Set(["CZEG"])).length === 0, "airport list drops FIR-level items");
 }
 
 const clsdTokens = tokenizeNotamForDisplay("CYYC RWY 17L/35R CLSD DUE WIP", true);

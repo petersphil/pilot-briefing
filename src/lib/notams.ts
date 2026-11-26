@@ -137,7 +137,7 @@ function parseNavCanadaText(text: unknown): string {
   }
 }
 
-function normalizeNavCanadaItems(icao: string, payload: unknown): NotamItem[] {
+export function normalizeNavCanadaItems(icao: string, payload: unknown): NotamItem[] {
   const items: NotamItem[] = [];
   const root = payload as { data?: unknown[] };
   const list = Array.isArray(root?.data) ? root.data : [];

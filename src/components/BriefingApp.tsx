@@ -3,11 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BriefingForm, type BriefingFormValues } from "./BriefingForm";
 import { BriefingResults } from "./BriefingResults";
-import { SettingsPanel } from "./SettingsPanel";
 import { UtcClockStrip } from "./UtcClockStrip";
 import { buildBriefing } from "@/lib/briefing";
 import { shouldUseClientBriefing } from "@/lib/http";
-import { getRapidApiKey } from "@/lib/settings";
 import type { BriefingResponse } from "@/lib/types";
 
 const CACHE_KEY = "pilot-briefing.last.v1";
@@ -24,7 +22,6 @@ export function BriefingApp() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<BriefingResponse | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [page, setPage] = useState<"form" | "results">("form");
   const [departureUtc, setDepartureUtc] = useState<string | null>(null);
   const [enrouteMinutes, setEnrouteMinutes] = useState<number | null>(null);
@@ -71,8 +68,7 @@ export function BriefingApp() {
     setEnrouteMinutes(values.enrouteMinutes);
     try {
       if (clientMode) {
-        const rapidApiKey = await getRapidApiKey();
-        const result = await buildBriefing(values, { rapidApiKey });
+        const result = await buildBriefing(values);
         onResult(values, result);
       } else {
         const res = await fetch("/api/briefing", {
@@ -162,14 +158,6 @@ export function BriefingApp() {
                   <p className="text-xs text-slate-400">Phil Peters · CA / USA / Caribbean · UTC</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-300 ring-1 ring-slate-700 hover:bg-slate-800 hover:text-white"
-                aria-label="Open settings"
-              >
-                Settings
-              </button>
             </div>
           </header>
 
@@ -249,7 +237,6 @@ export function BriefingApp() {
           </>
         )}
 
-        <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       </div>
     </>
   );

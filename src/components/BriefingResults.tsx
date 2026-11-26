@@ -9,6 +9,7 @@ import {
   applyLearnToGroup,
   directMark,
   emptyLearnPrefs,
+  isNotamHidden,
   loadLearnPrefs,
   nonStandardTokens,
   saveLearnPrefs,
@@ -311,6 +312,90 @@ function VoteButtons({
   );
 }
 
+const ALL_GROUP_ORDER: NotamItem["group"][] = [...NOTAM_GROUP_ORDER, "other"];
+
+/** Every NOTAM for the airport (briefs cached before this change only have grouped ones). */
+function allNotamsOf(b: AirportBriefing): NotamItem[] {
+  if (b.notams?.length) return b.notams;
+  return ALL_GROUP_ORDER.flatMap((g) => b.notamsByGroup[g] || []);
+}
+
+/**
+ * "Show all": the full source list, by heading, in source order — includes OTHER (not in the
+ * brief headings), crane / birds / wildlife (excluded from the brief) and Learn-hidden items.
+ */
+function AllNotams({
+  notams,
+  prefs,
+  learnOn,
+  departureUtc,
+  enrouteMinutes,
+  onUnmark,
+}: {
+  notams: NotamItem[];
+  prefs: LearnPrefs;
+  learnOn: boolean;
+  departureUtc: string;
+  enrouteMinutes: number;
+  onUnmark: (n: NotamItem) => void;
+}) {
+  const sections: { key: string; label: string; items: NotamItem[] }[] = [
+    ...ALL_GROUP_ORDER.map((g) => ({
+      key: g,
+      label: NOTAM_GROUP_LABELS[g],
+      items: notams.filter((n) => !n.excluded && n.group === g),
+    })),
+    {
+      key: "excluded",
+      label: "CRANES / BIRDS / WILDLIFE (not in brief)",
+      items: notams.filter((n) => n.excluded),
+    },
+  ];
+  return (
+    <div className="mt-3 space-y-3" data-all-notams>
+      <p className="text-[11px] font-bold uppercase tracking-wide text-cyan-300">
+        All NOTAMs ({notams.length})
+      </p>
+      {sections.map(({ key, label, items }) =>
+        items.length ? (
+          <div key={key}>
+            <h4 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-amber-400/90">
+              {label} <span className="text-slate-500">({items.length})</span>
+            </h4>
+            <ul className="space-y-2">
+              {items.map((n) => {
+                const hidden = learnOn && isNotamHidden(n, prefs);
+                return (
+                  <li key={n.id} className="rounded-lg bg-slate-950/80 px-2.5 py-2 ring-1 ring-slate-800">
+                    {hidden && (
+                      <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                        Hidden by Learn
+                        <button
+                          type="button"
+                          onClick={() => onUnmark(n)}
+                          className="rounded-md bg-slate-900 px-2 py-0.5 text-slate-200 ring-1 ring-slate-700"
+                        >
+                          Unmark
+                        </button>
+                      </div>
+                    )}
+                    <NotamDisplay
+                      notam={n}
+                      departureUtc={departureUtc}
+                      enrouteMinutes={enrouteMinutes}
+                      highlightNonStandard={learnOn}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null
+      )}
+    </div>
+  );
+}
+
 function NotamCards({
   airports,
   departureUtc,
@@ -323,7 +408,7 @@ function NotamCards({
   departureUtc: string;
   enrouteMinutes: number;
 } & CardNav) {
-  const winEndMin = enrouteMinutes + 120;
+  const winEndMin = enrouteMinutes + 60;
   const [prefs, setPrefs] = useState<LearnPrefs>(emptyLearnPrefs);
   useEffect(() => {
     setPrefs(loadLearnPrefs());
@@ -335,6 +420,7 @@ function NotamCards({
   }
 
   const learnOn = prefs.learnOn;
+  const [showAll, setShowAll] = useState<Record<string, boolean>>({});
 
   return (
     <div className="space-y-4">
@@ -342,8 +428,9 @@ function NotamCards({
         <LearnToggle on={learnOn} onToggle={() => commit({ ...prefs, learnOn: !learnOn })} />
       </div>
       <p className="text-xs text-slate-400">
-        Bold = validity overlaps flight window (dep → +{winEndMin} min incl. +2h). Closures / ILS U/S in
-        bold red; NOT AUTH and LDA/TODA/ASDA orange; RSC 6 green, 5 blue, 3–4 yellow, 1–2 red.
+        B)–C) period overlapping DEP → ARR+60 min (+{winEndMin} min) is bold; outside it is muted grey.
+        Closures / ILS U/S in bold red; NOT AUTH and LDA/TODA/ASDA orange; RSC 6 green, 5 blue, 3–4
+        yellow, 1–2 red.
       </p>
       {learnOn && (
         <p className="text-[11px] leading-snug text-slate-500">
@@ -360,6 +447,9 @@ function NotamCards({
           return { g, visible: applied.visible, sourceCount: list.length };
         });
         const anySource = groups.some((g) => g.sourceCount > 0);
+        const icao = b.airport.icao;
+        const open = !!showAll[icao];
+        const all = allNotamsOf(b);
         return (
           <article
             key={b.airport.icao}
@@ -372,6 +462,7 @@ function NotamCards({
               onOpenAtis={atisFor(b) ? () => onOpenAtis(atisFor(b)!) : undefined}
               jump={{ tab: "notams", onJump }}
             />
+            {!open ? (
             <div className="mt-3 space-y-3">
               {groups.map(({ g, visible }) => {
                 if (!visible.length) return null;
@@ -448,6 +539,37 @@ function NotamCards({
                 </p>
               )}
             </div>
+            ) : (
+              <AllNotams
+                notams={all}
+                prefs={prefs}
+                learnOn={learnOn}
+                departureUtc={departureUtc}
+                enrouteMinutes={enrouteMinutes}
+                onUnmark={(n) => commit(unmarkNotam(prefs, n))}
+              />
+            )}
+            {all.length > 0 && (
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => {
+                  setShowAll((cur) => ({ ...cur, [icao]: !open }));
+                  if (open) {
+                    requestAnimationFrame(() =>
+                      document.getElementById(cardId("notams", icao))?.scrollIntoView({ block: "start" })
+                    );
+                  }
+                }}
+                className={`mt-3 w-full rounded-lg py-2 text-xs font-bold ring-1 ${
+                  open
+                    ? "bg-slate-800 text-slate-200 ring-slate-600"
+                    : "bg-slate-950/60 text-cyan-300 ring-cyan-800/70"
+                }`}
+              >
+                {open ? `Collapse ▲ (back to ${icao} brief)` : `Show all NOTAMs (${all.length}) ▼`}
+              </button>
+            )}
           </article>
         );
       })}

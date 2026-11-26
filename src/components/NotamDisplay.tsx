@@ -3,6 +3,8 @@
 import { Fragment, type CSSProperties } from "react";
 import {
   notamOverlapsFlightWindow,
+  notamPeriod,
+  notamTimeShort,
   rscColor,
   tokenizeNotamForDisplay,
   type NotamDisplayToken,
@@ -34,8 +36,9 @@ function tokenStyle(t: NotamDisplayToken, overlaps: boolean): CSSProperties {
     style.fontWeight = 700;
     style.color = "#e2e8f0";
   } else {
+    // Outside [DEP, ARR+60]: muted grey, still readable
     style.fontWeight = 400;
-    style.color = "#94a3b8";
+    style.color = "#7c8798";
   }
   return style;
 }
@@ -56,12 +59,18 @@ export function NotamDisplay({
   const overlaps = notamOverlapsFlightWindow(notam, dep, enrouteMinutes);
   const tokens = tokenizeNotamForDisplay(notam.text, overlaps);
 
+  const period = overlaps ? null : notamPeriod(notam);
+
   return (
-    <pre
-      className={`whitespace-pre-wrap break-words font-mono text-[11px] leading-snug ${
-        overlaps ? "" : "opacity-80"
-      }`}
-    >
+    <div className={overlaps ? "" : "opacity-60"} data-notam-window={overlaps ? "in" : "out"}>
+    {period && (
+      <p className="mb-0.5 font-mono text-[10px] text-slate-500">
+        Outside DEP→ARR+60 ·{" "}
+        {period.start != null ? notamTimeShort(period.start) : "—"} →{" "}
+        {period.perm ? "PERM" : period.end != null ? `${notamTimeShort(period.end)}${period.est ? " EST" : ""}` : "—"}
+      </p>
+    )}
+    <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-snug">
       {tokens.map((t, i) => {
         if (!highlightNonStandard || t.kind !== "text") {
           return (
@@ -90,5 +99,6 @@ export function NotamDisplay({
         );
       })}
     </pre>
+    </div>
   );
 }

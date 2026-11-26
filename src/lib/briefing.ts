@@ -58,9 +58,9 @@ export async function buildBriefing(
     const tafRaw = tafs.get(airport.icao) || null;
     // Fill fcsts from raw TAF when AWC structured periods missing (Android tgftp/CFPS)
     const taf = ensureTafFcsts(tafRaw);
-    const notams = (notamResult.items.get(airport.icao) || []).filter(
-      (n) => n.group !== "other"
-    );
+    // Keep every NOTAM: the brief shows the grouped headings (groupNotams skips crane/birds/
+    // wildlife; OTHER isn't a brief heading); "Show all NOTAMs" lists the rest.
+    const notams = notamResult.items.get(airport.icao) || [];
     const errs: string[] = [];
     if (!metar) errs.push("No METAR");
     if (!taf) errs.push("No TAF");

@@ -124,6 +124,25 @@ assert(
   "missing start/end treated as always valid"
 );
 
+// B)/C) applicability vs [DEP, ARR+60]: dep 18:00, enroute 60 → window 18:00–20:00
+{
+  const mk = (b: string, c: string) => ({ text: `A) CYYJ B) ${b} C) ${c}\nE) RWY 09/27 CLSD` });
+  assert(notamOverlapsFlightWindow(mk("2609221900", "2609222100"), depNotam, 60), "B/C inside window");
+  assert(!notamOverlapsFlightWindow(mk("2609222001", "2609222300"), depNotam, 60), "B after ARR+60 → outside");
+  assert(!notamOverlapsFlightWindow(mk("2609220600", "2609221759"), depNotam, 60), "C before DEP → outside");
+  assert(notamOverlapsFlightWindow(mk("2609010000", "PERM"), depNotam, 60), "PERM open-ended");
+  assert(notamOverlapsFlightWindow(mk("2609221000", "2609221830EST"), depNotam, 60), "EST end parsed");
+  assert(
+    !notamOverlapsFlightWindow({ text: "!SEA 09/123 SEA RWY 16L CLSD 2609230100-2609230500" }, depNotam, 60),
+    "FAA domestic tail outside"
+  );
+  // B/C text wins over source start/end fields
+  assert(
+    !notamOverlapsFlightWindow({ ...mk("2609230000", "2609230100"), start: "2026-09-22T17:00:00Z", end: null }, depNotam, 60),
+    "B/C text overrides start/end fields"
+  );
+}
+
 const clsdTokens = tokenizeNotamForDisplay("CYYC RWY 17L/35R CLSD DUE WIP", true);
 const hazard = clsdTokens.find((t) => t.kind === "hazard");
 assert(

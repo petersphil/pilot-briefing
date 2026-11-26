@@ -240,6 +240,12 @@ function normalizeSkyLinkItems(icao: string, payload: unknown): NotamItem[] {
   return items;
 }
 
+class NoNotamSourceError extends Error {
+  constructor(icao: string) {
+    super(`no NOTAM source for ${icao}`);
+  }
+}
+
 async function fetchSkyLinkNotams(icao: string, apiKey: string): Promise<NotamItem[]> {
   const url = `https://skylink-api.p.rapidapi.com/v3/notams/${encodeURIComponent(
     icao.toUpperCase()
@@ -254,9 +260,8 @@ async function fetchSkyLinkNotams(icao: string, apiKey: string): Promise<NotamIt
   });
   if (res.status === 204) return [];
   if (res.status === 503 && proxyBase() && apiKey === SERVER_KEY_SENTINEL) {
-    throw new Error(
-      `no FAA NOTAMs stored for ${icao} yet, and SkyLink backup is off (server key not set; add a RapidAPI key in Settings)`
-    );
+    // No SkyLink key on the server: backup is simply off.
+    throw new NoNotamSourceError(icao);
   }
   if (!res.ok) {
     throw new Error(`SkyLink NOTAM HTTP ${res.status} for ${icao}`);
@@ -291,8 +296,12 @@ function sampleNotams(icao: string): NotamItem[] {
   });
 }
 
+/**
+ * Keep every NOTAM; `excluded` (crane / birds / wildlife) items are left out of the grouped
+ * brief by groupNotams() but stay in `notams` for the "Show all NOTAMs" list.
+ */
 function keepPrimary(list: NotamItem[]): NotamItem[] {
-  return list.filter((n) => !n.excluded);
+  return list;
 }
 
 export async function fetchNotams(
@@ -334,11 +343,8 @@ export async function fetchNotams(
   }
   const faaHasAny = (icao: string) => (faa?.items?.[icao]?.length ?? 0) > 0;
 
-  if (otherIcaos.length && !rapidKey && !otherIcaos.every(faaHasAny)) {
-    warnings.push(
-      "NOTAMs: enter a RapidAPI key in Settings (or set RAPIDAPI_KEY on the server) for SkyLink NOTAMs on non-Canadian airports."
-    );
-  }
+  // Non-Canadian airports the FAA store has nothing for and no SkyLink backup covers.
+  const noSource: string[] = [];
 
   await Promise.all(
     unique.map(async (icao) => {
@@ -373,7 +379,13 @@ export async function fetchNotams(
         }
 
         items.set(icao, []);
+        noSource.push(icao);
       } catch (e) {
+        if (e instanceof NoNotamSourceError) {
+          items.set(icao, []);
+          noSource.push(icao);
+          return;
+        }
         warnings.push(`NOTAM fetch failed for ${icao}: ${(e as Error).message}`);
         if (useSamples) {
           items.set(icao, keepPrimary(sampleNotams(icao)));
@@ -384,6 +396,11 @@ export async function fetchNotams(
       }
     })
   );
+
+  if (noSource.length) {
+    const list = noSource.sort().join(", ");
+    warnings.push(`No NOTAM source for ${list}: the FAA feed has none stored yet.`);
+  }
 
   if (useSamples && sourcesUsed.has("sample") && !warnings.some((w) => w.includes("SAMPLE"))) {
     warnings.push("Showing SAMPLE NOTAMs for some airports. Not live data.");

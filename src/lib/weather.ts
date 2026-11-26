@@ -381,4 +381,4 @@ export const COVERAGE_NOTE =
   "ICAOs first (NOAA tgftp CA TAF files are often stale), else NOAA tgftp — aviationweather.gov " +
   "is not called on device. On server/browser, AWC is tried first when TLS is healthy, then the same fallbacks. " +
   "Worldwide station coverage including Canada and Caribbean. " +
-  "NOTAMs: Canadian airports (iso_country CA) via NAV CANADA CFPS (no key); all other airports via SkyLink on RapidAPI (RAPIDAPI_KEY or device Settings key).";
+  "NOTAMs: Canadian airports (iso_country CA) via NAV CANADA CFPS (no key); all other airports via the FAA SWIM NOTAM feed.";

@@ -23,24 +23,110 @@ export function flightWindowMs(
   return { from, to };
 }
 
-/** Missing start → already started; missing/invalid end → open-ended. */
+/** NOTAM relevance window: [DEP, ARR + 60 min] (ARR = DEP + enroute). */
+export const NOTAM_WINDOW_AFTER_ARR_MIN = 60;
+
+export function notamWindowMs(
+  departureUtc: Date,
+  enrouteMinutes: number
+): { from: number; to: number } {
+  const from = departureUtc.getTime();
+  return { from, to: from + (Math.max(0, enrouteMinutes) + NOTAM_WINDOW_AFTER_ARR_MIN) * 60_000 };
+}
+
+export interface NotamPeriod {
+  /** ms epoch; null = already in force / unknown */
+  start: number | null;
+  /** ms epoch; null = PERM / open-ended / unknown */
+  end: number | null;
+  perm: boolean;
+  est: boolean;
+}
+
+/** ICAO YYMMDDhhmm (UTC) → ms epoch. */
+export function parseNotamTime(s: string): number | null {
+  const m = /^(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(s);
+  if (!m) return null;
+  const t = Date.UTC(2000 + Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+  return Number.isFinite(t) ? t : null;
+}
+
+const B_RE = /\bB\)\s*(\d{10})\b/;
+const C_RE = /\bC\)\s*(PERM|\d{10})\s*(EST)?/;
+/** FAA domestic tail: `2611261129-2611261929EST` / `…-PERM`. */
+const DOMESTIC_RE = /\b(\d{10})-(\d{10}|PERM)(EST)?\s*$/;
+
+function isoMs(v?: string | null): number | null {
+  if (!v) return null;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? t : null;
+}
+
+/**
+ * Applicability period: field B) / C) in the NOTAM text (C may be PERM or end in EST),
+ * else the FAA domestic `start-end` tail, else the source's start/end fields.
+ */
+export function notamPeriod(n: {
+  text?: string | null;
+  raw?: string | null;
+  start?: string | null;
+  end?: string | null;
+}): NotamPeriod {
+  const text = `${n.text || n.raw || ""}`;
+  let start = isoMs(n.start);
+  let end = isoMs(n.end);
+  let perm = false;
+  let est = false;
+  const b = B_RE.exec(text);
+  const c = C_RE.exec(text);
+  if (b || c) {
+    if (b) start = parseNotamTime(b[1]) ?? start;
+    if (c) {
+      if (c[1] === "PERM") {
+        perm = true;
+        end = null;
+      } else {
+        end = parseNotamTime(c[1]) ?? end;
+        est = !!c[2];
+      }
+    }
+  } else {
+    const d = DOMESTIC_RE.exec(text.trim());
+    if (d) {
+      start = parseNotamTime(d[1]) ?? start;
+      if (d[2] === "PERM") {
+        perm = true;
+        end = null;
+      } else {
+        end = parseNotamTime(d[2]) ?? end;
+        est = !!d[3];
+      }
+    }
+  }
+  return { start, end, perm, est };
+}
+
+/**
+ * True when the NOTAM's B)–C) period overlaps [DEP, ARR + 60 min].
+ * Missing B → already in force; missing C / PERM → open-ended.
+ */
 export function notamOverlapsFlightWindow(
-  notam: { start?: string | null; end?: string | null },
+  notam: { text?: string | null; raw?: string | null; start?: string | null; end?: string | null },
   departureUtc: Date,
   enrouteMinutes: number
 ): boolean {
-  const win = flightWindowMs(departureUtc, enrouteMinutes);
-  let start = Number.NEGATIVE_INFINITY;
-  let end = Number.POSITIVE_INFINITY;
-  if (notam.start) {
-    const t = Date.parse(notam.start);
-    if (Number.isFinite(t)) start = t;
-  }
-  if (notam.end) {
-    const t = Date.parse(notam.end);
-    if (Number.isFinite(t)) end = t;
-  }
+  const win = notamWindowMs(departureUtc, enrouteMinutes);
+  const p = notamPeriod(notam);
+  const start = p.start ?? Number.NEGATIVE_INFINITY;
+  const end = p.end ?? Number.POSITIVE_INFINITY;
   return start < win.to && end > win.from;
+}
+
+/** Compact "dd hhmm" UTC. */
+export function notamTimeShort(ms: number): string {
+  const d = new Date(ms);
+  const p = (x: number) => String(x).padStart(2, "0");
+  return `${p(d.getUTCDate())} ${p(d.getUTCHours())}${p(d.getUTCMinutes())}Z`;
 }
 
 /** RSC colour: 6 green, 5 blue, 3–4 yellow, 1–2 red. */

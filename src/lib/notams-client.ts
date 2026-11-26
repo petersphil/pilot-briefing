@@ -1,5 +1,6 @@
 /** Client-safe NOTAM labels (no Node APIs). */
 export type NotamGroupClient =
+  | "rwy_closure"
   | "dep_apch"
   | "runway"
   | "taxiway"
@@ -9,6 +10,7 @@ export type NotamGroupClient =
   | "other";
 
 export const NOTAM_GROUP_ORDER: NotamGroupClient[] = [
+  "rwy_closure",
   "dep_apch",
   "runway",
   "taxiway",
@@ -18,6 +20,7 @@ export const NOTAM_GROUP_ORDER: NotamGroupClient[] = [
 ];
 
 export const NOTAM_GROUP_LABELS: Record<NotamGroupClient, string> = {
+  rwy_closure: "RUNWAY CLOSURES",
   dep_apch: "DEPARTURE / APPROACH",
   runway: "RUNWAYS",
   taxiway: "TAXIWAYS",

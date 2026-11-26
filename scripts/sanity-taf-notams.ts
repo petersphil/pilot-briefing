@@ -45,7 +45,7 @@ function assert(cond: boolean, msg: string) {
 
 // --- NOTAM classify ---
 assert(classifyNotam("ILS RWY 28 U/S") === "dep_apch", "ILS RWY 28 U/S → dep_apch");
-assert(classifyNotam("RWY 16/34 CLSD") === "runway", "RWY 16/34 CLSD → runway");
+assert(classifyNotam("RWY 16/34 CLSD") === "rwy_closure", "RWY 16/34 CLSD → RUNWAY CLOSURES");
 assert(classifyNotam("ALSF-2 RWY 10 U/S") === "lighting", "ALSF-2 RWY 10 U/S → lighting");
 assert(classifyNotam("TWY A CLSD") === "taxiway", "TWY A CLSD → taxiway");
 assert(classifyNotam("FUEL 100LL NOT AVBL") === "fuel", "FUEL → fuel");

@@ -72,6 +72,7 @@ export interface TafData {
 }
 
 export type NotamGroup =
+  | "rwy_closure"
   | "dep_apch"
   | "runway"
   | "taxiway"

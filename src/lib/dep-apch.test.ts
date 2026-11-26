@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { depApchReasons, depApchSpans, isDepApch } from "./dep-apch";
-import { classifyNotam, groupNotams, shouldExcludeNotam } from "./notams";
+import { classifyNotam, groupNotams, isRunwayClosure, shouldExcludeNotam } from "./notams";
 
 // Real Nav Canada CFPS NOTAMs captured 2026-11-26 (incl. Phil's three examples).
 const F: Record<string, string> = JSON.parse(
@@ -81,4 +81,29 @@ test("procedure name variants highlighted", () => {
   const star = "Q) CZWG/QPMCH/IV/NBO/A/000/999/5026N10440W005\nA) CYQR B) 2610290901 C) PERM\nE) AMEND PUBLICATIONS:\nANTOS SEVEN ARR: PLAN VIEW: DELETE ALT RESTRICTION";
   assert.equal(classifyNotam(star), "dep_apch");
   assert.ok(spansOf(star).includes("ANTOS SEVEN ARR"));
+});
+
+test("STARs / arrivals count (QPA and text)", () => {
+  const t = F["D4749/26"]; // STAR PETTE TWO ARR: NOT AUTH (QPAAU)
+  assert.equal(classifyNotam(t), "dep_apch");
+  assert.ok(depApchReasons(t).includes("qcode-procedure"));
+  assert.ok(spansOf(t).some((x) => x.includes("PETTE TWO ARR")));
+  assert.ok(depApchReasons(F["J7544/26"]).includes("arrival-procedure"), "ANTOS SEVEN ARR");
+  assert.ok(isDepApch("A) KSEA B) 2611261900 C) 2611282100\nE) STAR HAWKZ SEVEN NOT AUTH"), "text-only STAR");
+});
+
+test("navaid outages only with a named approach/procedure", () => {
+  assert.ok(!isDepApch(F["F6540/26"]), "CRANBROOK VOR YXC U/S alone");
+  assert.ok(!isDepApch(F["C4692/26"]), "VANCOUVER DME IMK U/S alone");
+  assert.ok(isDepApch("Q) CZVR/QNVAS/IV/BO/AE/000/999/4933N11605W025\nA) CYXC B) 2611261800 C) 2612042359\nE) CRANBROOK VOR YXC U/S. VOR RWY 16 APCH NOT AUTH"), "VOR U/S naming VOR RWY 16 APCH");
+  assert.ok(isDepApch(F["C4691/26"]) && isDepApch(F["C5562/26"]), "ILS / GP U/S still qualify");
+});
+
+test("runway closures come first; procedure NOTAMs that mention a closure stay in Departure / Approach", () => {
+  assert.equal(classifyNotam(F["C5694/26"]), "rwy_closure", "CYVR RWY 13/31 CLSD (QMRLC)");
+  assert.equal(classifyNotam(F["C4205/26"]), "dep_apch", "CYVR RWY 13/31 all procedures NOT AUTH (QPIAU)");
+  assert.equal(classifyNotam(F["E5799/26"]), "dep_apch", "CYMX DUE RWY 11/29 CLSD: procedures NOT AUTH");
+  assert.equal(classifyNotam("RSC 02 6/6/6 DRY"), "runway");
+  const crane = "A) CYYC B) 2611261900 C) 2611282100\nE) RWY 17L/35R CLSD DUE CRANE";
+  assert.ok(isRunwayClosure(crane) && shouldExcludeNotam(crane), "closure mentioning a crane is still a closure");
 });

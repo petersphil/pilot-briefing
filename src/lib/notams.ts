@@ -14,6 +14,7 @@ export interface NotamFetchOptions {
 
 /** Ordered groups for UI. */
 export const NOTAM_GROUP_ORDER: NotamGroup[] = [
+  "rwy_closure",
   "dep_apch",
   "runway",
   "taxiway",
@@ -23,6 +24,7 @@ export const NOTAM_GROUP_ORDER: NotamGroup[] = [
 ];
 
 export const NOTAM_GROUP_LABELS: Record<NotamGroup, string> = {
+  rwy_closure: "RUNWAY CLOSURES",
   dep_apch: "DEPARTURE / APPROACH",
   runway: "RUNWAYS",
   taxiway: "TAXIWAYS",
@@ -62,8 +64,21 @@ export function shouldExcludeNotam(text: string): boolean {
 
 const RSC_RE = /\bRSC\b/i;
 
+/** Runway closure NOTAM: Q-code QMRLC (runway closed), or a closure phrase without a procedure Q-code. */
+const RWY_CLOSURE_RE =
+  /\b(?:RWY|RUNWAY)S?\s+\d{2}[LCR]?(?:\s*\/\s*\d{2}[LCR]?)?(?:\s*(?:,|AND)\s*\d{2}[LCR]?(?:\s*\/\s*\d{2}[LCR]?)?)*\s+(?:CLSD|CLOSED)\b/i;
+
+export function isRunwayClosure(text: string): boolean {
+  const q = /Q\)\s*[A-Z]{4}\/(Q[A-Z]{4})\//.exec(text)?.[1] ?? "";
+  if (q.startsWith("QMRLC")) return true;
+  if (q.startsWith("QP")) return false; // procedure NOTAM that mentions a closure → Departure / Approach
+  return !RSC_RE.test(text) && RWY_CLOSURE_RE.test(text);
+}
+
 export function classifyNotam(text: string): NotamGroup {
-  // Procedures / minima / climb gradients / ILS-navaid U/S first, whatever the cause (crane etc.)
+  // Brief order: runway closures, then Departure / Approach (procedures, minima, climb gradients,
+  // ILS U/S, STARs — whatever the cause, e.g. crane), then the rest of Runways (RSC etc.).
+  if (isRunwayClosure(text)) return "rwy_closure";
   if (isDepApch(text)) return "dep_apch";
   // Canadian runway surface condition reports belong with runways
   if (RSC_RE.test(text)) return "runway";
@@ -78,6 +93,7 @@ export function classifyNotam(text: string): NotamGroup {
 
 export function groupNotams(items: NotamItem[]): Record<NotamGroup, NotamItem[]> {
   const out: Record<NotamGroup, NotamItem[]> = {
+    rwy_closure: [],
     dep_apch: [],
     runway: [],
     taxiway: [],
@@ -102,7 +118,7 @@ function toNotamItem(
 ): NotamItem {
   const raw = String(text || "").trim();
   // Crane/bird exclusion never applies to procedure/minima NOTAMs ("DUE CRANE: … MINIMA TO READ").
-  const excluded = shouldExcludeNotam(raw) && !isDepApch(raw);
+  const excluded = shouldExcludeNotam(raw) && !isDepApch(raw) && !isRunwayClosure(raw);
   return {
     id,
     icao,

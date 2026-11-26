@@ -7,7 +7,7 @@
 export type DepApchReason =
   | "qcode-procedure" // QPI/QPD/QPM/QPO/QPU…
   | "qcode-ils" // ILS / LOC / GP component
-  | "qcode-navaid" // VOR / NDB / DME U/S at an aerodrome
+  | "arrival-procedure" // STARs / arrivals
   | "minima"
   | "climb-gradient"
   | "departure-procedure"
@@ -21,11 +21,6 @@ export function qcodeOf(text: string): string | null {
   return m ? m[1] : null;
 }
 
-/** First A) location. */
-function firstA(text: string): string | null {
-  const m = /\bA\)\s*([A-Z]{4})\b/.exec(text);
-  return m ? m[1] : null;
-}
 
 /** E) field (falls back to the whole text, e.g. FAA domestic format). */
 export function eField(text: string): string {
@@ -34,13 +29,13 @@ export function eField(text: string): string {
 }
 
 // Q-code subjects (2nd–3rd letters): PI instrument approach, PD SID/departure, PM aerodrome
-// operating minima, PO obstacle clearance alt/height, PU missed approach, PX minimum holding alt.
-const PROC_SUBJECTS = new Set(["PI", "PD", "PM", "PO", "PU", "PX"]);
-// ILS components: IC ILS, IG glide path, IL localizer, IS ILS cat, ID ILS DME, IU/IO/IM markers.
-const ILS_SUBJECTS = new Set(["IC", "IG", "IL", "IS", "ID"]);
-// Navaids that commonly carry approaches: NV VOR, NM VOR/DME, NB NDB, ND DME, NT VORTAC, NN TACAN.
-const NAVAID_SUBJECTS = new Set(["NV", "NM", "NB", "ND", "NT", "NN"]);
-const FIR_IDENT = /^CZ(VR|EG|WG|YZ|UL|QM|QX|HQ)$/;
+// operating minima, PO obstacle clearance alt/height, PU missed approach, PX minimum holding alt,
+// PA STAR (all arrival changes count — Phil, t47 Q1).
+const PROC_SUBJECTS = new Set(["PI", "PD", "PM", "PO", "PU", "PX", "PA"]);
+// ILS components: IC ILS, IG glide path, IL localizer, IS ILS category.
+// VOR / NDB / DME (incl. ILS DME, QID) / TACAN outages only count when the text names an affected
+// approach or procedure — caught by the text rules below (Phil, t47 Q2).
+const ILS_SUBJECTS = new Set(["IC", "IG", "IL", "IS"]);
 
 const UNSERVICEABLE = /\b(U\/S|UNSERVICEABLE|OUT OF SERVICE|NOT AVBL|UNAVBL)\b/;
 
@@ -62,9 +57,13 @@ export const CLIMB_RE =
 
 /** Departure procedures: SIDs (`OLOKA FIVE DEP`), `DEP PROC`, `ODP`, `DEP RTE`. */
 export const DEP_PROC_RE =
-  /\b(?:(?:ALL\s+)?SIDS?\b(?:\s+AND\s+DEPARTURE\s+PROCEDURES?)?|(?:ALL\s+)?(?:OBST\s+)?DEP(?:ARTURE)?\s+PROC(?:EDURES?)?|\bODP\b|DEP\s+RTE|[A-Z][A-Z-]+\s+(?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE)\s+(?:DEP|ARR)\b)/g;
+  /\b(?:(?:ALL\s+)?SIDS?\b(?:\s+AND\s+DEPARTURE\s+PROCEDURES?)?|(?:ALL\s+)?(?:OBST\s+)?DEP(?:ARTURE)?\s+PROC(?:EDURES?)?|\bODP\b|DEP\s+RTE|[A-Z][A-Z-]+\s+(?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE)\s+DEP\b)/g;
 
 // OCA/OCH only with a value ("NEW YORK OCA" is an oceanic control area).
+/** Arrivals: `STAR`, `ANTOS SEVEN ARR`. */
+export const ARR_PROC_RE =
+  /\b(?:STARS?\b|[A-Z][A-Z-]+\s+(?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE)\s+ARR\b|ARRIVAL\s+PROC(?:EDURES?)?)/g;
+
 const MISSED_RE = /\b(?:MISSED\s+APCH|MISSED\s+APPROACH|OC[AH]\s*(?:\(H\))?\s*(?:TO READ|:)?\s*\d)/;
 const ILS_US_RE =
   /\b(?:ILS|LOC|LOCALIZER|GP|GLIDE\s*PATH|GS|GLIDESLOPE)\b(?:\s+(?:GP|GS|DME))?(?:\s+(?:RWY|RUNWAY)\s+\d{2}[LCR]?(?:\s+AND\s+(?:RWY\s+)?\d{2}[LCR]?)?)?\s+(?:U\/S|UNSERVICEABLE|OUT OF SERVICE|NOT AVBL)/;
@@ -85,20 +84,15 @@ export function depApchReasons(text: string): DepApchReason[] {
   const reasons = new Set<DepApchReason>();
   const q = qcodeOf(up);
   const subj = q ? q.slice(1, 3) : "";
-  const cond = q ? q.slice(3, 5) : "";
   const unmonitoredOnly = /UNMONITORED|OPR\s+\d+\s*PCT\s+PWR/.test(e) && !UNSERVICEABLE.test(e);
 
   if (PROC_SUBJECTS.has(subj)) reasons.add("qcode-procedure");
   if (ILS_SUBJECTS.has(subj) && !unmonitoredOnly) reasons.add("qcode-ils");
-  if (NAVAID_SUBJECTS.has(subj) && (cond === "AS" || UNSERVICEABLE.test(e)) && !unmonitoredOnly) {
-    const a = firstA(up);
-    // Navaid U/S filed at an aerodrome (not FIR-wide) → its approaches are affected.
-    if (a && !FIR_IDENT.test(a)) reasons.add("qcode-navaid");
-  }
   if (test(MINIMA_RE, e) && /\b(MINIMA|MNM|MINIMUMS?)\b/.test(e)) reasons.add("minima");
   if (test(CLIMB_RE, e)) reasons.add("climb-gradient");
   if (test(DEP_PROC_RE, e)) reasons.add("departure-procedure");
   if (test(APCH_PROC_RE, e) || MISSED_RE.test(e)) reasons.add("approach-procedure");
+  if (test(ARR_PROC_RE, e)) reasons.add("arrival-procedure");
   if (ILS_US_RE.test(e)) reasons.add("ils-us");
   if (RVR_US_RE.test(e)) reasons.add("rvr-us");
   return Array.from(reasons);
@@ -111,7 +105,7 @@ export function isDepApch(text: string): boolean {
 /** Phrases to highlight: procedure names, minima lines, climb gradients, departure procedures. */
 export function depApchSpans(text: string): { start: number; end: number }[] {
   const spans: { start: number; end: number }[] = [];
-  for (const re of [APCH_PROC_RE, MINIMA_RE, CLIMB_RE, DEP_PROC_RE, MIN_ALT_RE]) {
+  for (const re of [APCH_PROC_RE, MINIMA_RE, CLIMB_RE, DEP_PROC_RE, MIN_ALT_RE, ARR_PROC_RE]) {
     const r = new RegExp(re.source, "gi");
     let m: RegExpExecArray | null;
     while ((m = r.exec(text)) !== null) {

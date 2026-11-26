@@ -22,7 +22,7 @@ var CFG = {
 };
 var STORE = path.join(ROOT, 'store');
 var BY_ICAO = path.join(STORE, 'by-icao');
-var DB = path.join(STORE, 'notams.json');
+var DB = path.join(STORE, 'notams-v2.json');
 var STATUS = path.join(STORE, 'status.json');
 var SAMPLES = path.join(ROOT, 'samples');
 [STORE, BY_ICAO, SAMPLES].forEach(function (d) { try { fs.mkdirSync(d, { recursive: true }); } catch (e) {} });
@@ -40,23 +40,29 @@ var st = { pid: process.pid, startedAt: new Date().toISOString(), connected: fal
 try { var prev = JSON.parse(fs.readFileSync(STATUS, 'utf8')); st.msgCountTotal = prev.msgCountTotal || 0; } catch (e) {}
 function mark(icao) { if (icao) dirty[icao] = true; anyDirty = true; }
 
+var xover = {}; // domestic key -> intl key (same NOTAM issued in both formats)
+Object.keys(db).forEach(function (k) { if (db[k].xoverKey) xover[db[k].xoverKey] = k; });
+function del(k) { var n = db[k]; if (!n) return; if (n.xoverKey && xover[n.xoverKey] === k) delete xover[n.xoverKey]; mark(n.icao); delete db[k]; }
 function apply(parsed) {
   parsed.notams.forEach(function (n) {
+    if (n.replaces) del(n.replaces); // NOTAMR / NOTAMC remove the referenced NOTAM
     var gone = n.status === 'CANCELLED' || n.status === 'EXPIRED' || n.type === 'C' || (n.end && !n.estimatedEnd && Date.parse(n.end) < Date.now());
-    if (n.type === 'C') {
-      // NOTAMC cancels the referenced NOTAM; text often starts "<ref> ..." — drop any NOTAM it references
-      var ref = /([A-Z]?\d{4}\/\d{2})/.exec(n.raw.split('NOTAMC')[1] || '');
-      if (ref) Object.keys(db).forEach(function (k) { if (db[k].icao === n.icao && db[k].id === ref[1]) { delete db[k]; mark(n.icao); } });
+    if (gone) { del(n.key); return; }
+    // FAA issues many NOTAMs twice (domestic 11/030 + ICAO A0601/26); keep the ICAO-format one.
+    var xk = n.xoverKey && n.xoverKey !== n.key ? n.xoverKey : null;
+    if (xover[n.key] && db[xover[n.key]]) return;
+    if (xk) {
+      if (/^[A-Z]\d{4}\//.test(n.id)) { del(xk); xover[xk] = n.key; }
+      else if (db[xk]) return;
     }
-    if (gone) { if (db[n.key]) { delete db[n.key]; mark(n.icao); } return; }
-    db[n.key] = { id: n.id, icao: n.icao, location: n.location, raw: n.raw, text: n.text, domestic: n.domestic, start: n.start, end: n.end, estimatedEnd: n.estimatedEnd, issued: n.issued, classification: n.classification, fnsId: n.fnsId };
+    db[n.key] = { id: n.id, icao: n.icao, location: n.location, raw: n.raw, text: n.text, domestic: n.domestic, start: n.start, end: n.end, estimatedEnd: n.estimatedEnd, issued: n.issued, classification: n.classification, fnsId: n.fnsId, xoverKey: n.xoverKey };
     mark(n.icao);
   });
 }
 
 function prune() {
   var now = Date.now();
-  Object.keys(db).forEach(function (k) { var e = db[k].end; if (e && !db[k].estimatedEnd && Date.parse(e) < now) { mark(db[k].icao); delete db[k]; } });
+  Object.keys(db).forEach(function (k) { var e = db[k].end; if (e && !db[k].estimatedEnd && Date.parse(e) < now) del(k); });
 }
 
 function flush() {
@@ -89,11 +95,25 @@ function scheduleReconnect(ms) {
   retryTimer = setTimeout(function () { retryTimer = null; connect(); }, ms);
 }
 
+var zlib = require('zlib');
+function toStr(v) {
+  if (v == null) return '';
+  if (typeof v === 'string') { var b0 = Buffer.from(v, 'latin1'); if (b0[0] === 0x1f && b0[1] === 0x8b) return zlib.gunzipSync(b0).toString('utf8'); return v; }
+  var b = Buffer.from(v); if (b[0] === 0x1f && b[1] === 0x8b) b = zlib.gunzipSync(b); return b.toString('utf8');
+}
+function extractBody(m) {
+  var cands = [];
+  try { var sdt = m.getSdtContainer(); if (sdt) cands.push(sdt.getValue()); } catch (e) {}
+  try { cands.push(m.getXmlContent()); } catch (e) {}
+  try { cands.push(m.getXmlContentDecoded && m.getXmlContentDecoded()); } catch (e) {}
+  try { cands.push(m.getBinaryAttachment()); } catch (e) {}
+  for (var i = 0; i < cands.length; i++) { var s = toStr(cands[i]); if (s && s.indexOf('<') >= 0) return s.slice(s.indexOf('<')); }
+  for (var j = 0; j < cands.length; j++) { var t = toStr(cands[j]); if (t) return t; }
+  return '';
+}
 function onMessage(m) {
   try {
-    var body = m.getBinaryAttachment();
-    if (body == null) { var sdt = m.getSdtContainer(); body = sdt ? sdt.getValue() : ''; }
-    if (typeof body !== 'string') body = Buffer.from(body).toString('utf8');
+    var body = extractBody(m);
     var props = {}; var up = m.getUserPropertyMap();
     if (up) up.getKeys().forEach(function (k) { props[k] = up.getField(k).getValue(); });
     st.msgCount++; st.msgCountTotal++; st.lastMsgAt = new Date().toISOString();

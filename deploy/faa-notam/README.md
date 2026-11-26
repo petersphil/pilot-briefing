@@ -13,7 +13,7 @@ Deployed on BoomHost cPanel account `empress` (cp57):
 | `~/faa-notam/package/` | `solclientjs` 10.18.3 (npm tarball) |
 | `~/faa-notam/.env` (0600) | `FAA_SCDS_PASSWORD=…` (SCDS *connection* password from the subscription page) |
 | `~/faa-notam/watchdog.sh` | cron `*/5`: restarts the listener if it is not running |
-| `~/faa-notam/store/` | `notams.json`, `by-icao/<ICAO>.json`, `status.json` |
+| `~/faa-notam/store/` | `notams-v2.json`, `by-icao/<ICAO>.json`, `status.json` |
 | `~/public_html/faa-notams/notams.php` | `GET ?icao=KJFK,TJSJ` → JSON (CORS open) |
 
 App: `src/lib/faa-notams.ts` (default URL `https://empressaero.com/faa-notams/notams.php`,

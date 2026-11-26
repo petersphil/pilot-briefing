@@ -20,6 +20,13 @@ function tag(xml, name) {
   return v === '' ? null : v;
 }
 
+function cleanText(v) {
+  if (v == null) return null;
+  var t = decodeXml(String(v)).replace(/<[^>]+>/g, '').replace(/\r\n?/g, '\n');
+  t = t.split('\n').map(function (l) { return l.replace(/\s+$/, '').replace(/^ (?=[A-GQ]\) )/, ''); }).join('\n');
+  return t.replace(/^\n+|\n+$/g, '') || null;
+}
+
 function blocks(xml, name) {
   var re = new RegExp('<(?:[\\w.-]+:)?' + name + '(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w.-]+:)?' + name + '>', 'g');
   var out = [], m;
@@ -67,7 +74,7 @@ function parseFnsMessage(xml, props) {
     var icao = tag(xml, 'icaoLocation') || null;
     // ICAO translation text often carries "A) XXXX"
     var translations = blocks(b, 'NOTAMTranslation').map(function (t) {
-      return { type: tag(t, 'type'), simple: tag(t, 'simpleText'), formatted: tag(t, 'formattedText') };
+      return { type: tag(t, 'type'), simple: cleanText(tag(t, 'simpleText')), formatted: cleanText(tag(t, 'formattedText')) };
     });
     var localTr = translations.filter(function (t) { return /LOCAL/i.test(t.type || ''); })[0];
     var icaoTr = translations.filter(function (t) { return /ICAO/i.test(t.type || ''); })[0];
@@ -81,12 +88,22 @@ function parseFnsMessage(xml, props) {
     var endRaw = tag(b, 'effectiveEnd');
     var end = toIso(endRaw);
     var est = /EST/.test(endRaw || '');
-    var text = tag(b, 'text') || '';
+    var text = cleanText(tag(b, 'text')) || '';
     var fir = tag(b, 'affectedFIR');
     var qcode = tag(b, 'selectionCode');
     var qline = fir || qcode ? 'Q) ' + [fir || '', qcode ? 'Q' + qcode.replace(/^Q/, '') : '', tag(b, 'traffic') || '', tag(b, 'purpose') || '', tag(b, 'scope') || '', tag(b, 'minimumFL') || '000', tag(b, 'maximumFL') || '999', (tag(b, 'coordinates') || '') + (tag(b, 'radius') || '')].join('/') : null;
-    var nid = (series + number + '/' + String(year).slice(-2)).replace(/^\//, '');
+    var domM = localTr && /^!\S+\s+(\d{2}\/\d{3,4})/.exec(localTr.simple || localTr.formatted || '');
+    var icaoHead = icaoTr && /^([A-Z]\d{4}\/\d{2})\s+NOTAM/.exec(icaoTr.formatted || icaoTr.simple || '');
+    var nid;
+    if (icaoHead) nid = icaoHead[1];
+    else if (series && year) nid = series + ('0000' + number).slice(-4) + '/' + String(year).slice(-2);
+    else if (domM) nid = domM[1];
+    else if (props.us_gov_dot_faa_aim_fns_nds_NOTAMNumber && /\//.test(props.us_gov_dot_faa_aim_fns_nds_NOTAMNumber)) nid = props.us_gov_dot_faa_aim_fns_nds_NOTAMNumber;
+    else nid = (series + number + (year ? '/' + String(year).slice(-2) : '')) || '?';
+    var refM = /NOTAM[RC]\s+([A-Z]\d{4}\/\d{2})/.exec((icaoTr && (icaoTr.formatted || icaoTr.simple)) || tag(b, 'text') || '');
+    var xoverId = tag(xml, 'xovernotamID');
     var icaoText = icaoTr && (icaoTr.formatted || icaoTr.simple);
+    if (icaoText && !/\n/.test(icaoText)) icaoText = icaoText.replace(/\s+(?=(?:Q|A|D|E|F)\) )/g, '\n');
     if (!icaoText) {
       var lines = [nid + ' NOTAM' + type];
       if (qline) lines.push(qline);
@@ -98,7 +115,7 @@ function parseFnsMessage(xml, props) {
       icaoText = lines.join('\n');
     }
     notams.push({
-      key: (location || icao || '?') + ':' + nid,
+      key: (icao || location || '?') + ':' + nid,
       fnsId: fnsId,
       id: nid,
       icao: icao,
@@ -113,6 +130,8 @@ function parseFnsMessage(xml, props) {
       raw: icaoText,
       domestic: localTr ? (localTr.simple || localTr.formatted) : null,
       status: status,
+      replaces: refM ? (icao || location) + ':' + refM[1] : null,
+      xoverKey: xoverId ? (icao || location) + ':' + xoverId : null,
     });
   }
   return { fnsId: fnsId, status: status, notams: notams };

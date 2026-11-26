@@ -44,7 +44,7 @@ function assert(cond: boolean, msg: string) {
 }
 
 // --- NOTAM classify ---
-assert(classifyNotam("ILS RWY 28 U/S") === "ifr_approach", "ILS RWY 28 U/S → ifr_approach");
+assert(classifyNotam("ILS RWY 28 U/S") === "dep_apch", "ILS RWY 28 U/S → dep_apch");
 assert(classifyNotam("RWY 16/34 CLSD") === "runway", "RWY 16/34 CLSD → runway");
 assert(classifyNotam("ALSF-2 RWY 10 U/S") === "lighting", "ALSF-2 RWY 10 U/S → lighting");
 assert(classifyNotam("TWY A CLSD") === "taxiway", "TWY A CLSD → taxiway");
@@ -276,7 +276,7 @@ assert(
   `LDA/TODA/ASDA caution spans (got ${dist.filter((t) => t.kind === "caution").map((t) => t.text).join("|")})`
 );
 assert(classifyNotam("RSC 02 6/6/6 DRY") === "runway", "RSC → RUNWAYS");
-assert(classifyNotam("ILS RWY 08L AND RWY 26R U/S") === "ifr_approach", "multi ILS still APPROACH");
+assert(classifyNotam("ILS RWY 08L AND RWY 26R U/S") === "dep_apch", "multi ILS → DEPARTURE / APPROACH");
 
 {
   const stale = parseRawTaf(

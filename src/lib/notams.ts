@@ -1,6 +1,7 @@
 import { lookupIcao } from "./airports";
 import { SERVER_KEY_SENTINEL, isNativeApp, nativeAwareFetch, proxyBase } from "./http";
 import { fetchFaaNotams, type FaaNotamResponse } from "./faa-notams";
+import { isDepApch } from "./dep-apch";
 import type { NotamGroup, NotamItem } from "./types";
 
 /** Options for client or server callers (avoid raw process.env on client). */
@@ -13,6 +14,7 @@ export interface NotamFetchOptions {
 
 /** Ordered groups for UI. */
 export const NOTAM_GROUP_ORDER: NotamGroup[] = [
+  "dep_apch",
   "runway",
   "taxiway",
   "fuel",
@@ -21,10 +23,11 @@ export const NOTAM_GROUP_ORDER: NotamGroup[] = [
 ];
 
 export const NOTAM_GROUP_LABELS: Record<NotamGroup, string> = {
+  dep_apch: "DEPARTURE / APPROACH",
   runway: "RUNWAYS",
   taxiway: "TAXIWAYS",
   fuel: "FUEL",
-  ifr_approach: "APPROACH",
+  ifr_approach: "NAV / APPROACH AIDS",
   lighting: "LIGHTING",
   other: "OTHER",
 };
@@ -60,6 +63,8 @@ export function shouldExcludeNotam(text: string): boolean {
 const RSC_RE = /\bRSC\b/i;
 
 export function classifyNotam(text: string): NotamGroup {
+  // Procedures / minima / climb gradients / ILS-navaid U/S first, whatever the cause (crane etc.)
+  if (isDepApch(text)) return "dep_apch";
   // Canadian runway surface condition reports belong with runways
   if (RSC_RE.test(text)) return "runway";
   // IFR approach and lighting before runway: bare "RWY nn" must not steal ILS/ALSF NOTAMs
@@ -73,6 +78,7 @@ export function classifyNotam(text: string): NotamGroup {
 
 export function groupNotams(items: NotamItem[]): Record<NotamGroup, NotamItem[]> {
   const out: Record<NotamGroup, NotamItem[]> = {
+    dep_apch: [],
     runway: [],
     taxiway: [],
     fuel: [],
@@ -95,7 +101,8 @@ function toNotamItem(
   end: string | null
 ): NotamItem {
   const raw = String(text || "").trim();
-  const excluded = shouldExcludeNotam(raw);
+  // Crane/bird exclusion never applies to procedure/minima NOTAMs ("DUE CRANE: … MINIMA TO READ").
+  const excluded = shouldExcludeNotam(raw) && !isDepApch(raw);
   return {
     id,
     icao,

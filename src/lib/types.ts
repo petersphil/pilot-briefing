@@ -72,6 +72,7 @@ export interface TafData {
 }
 
 export type NotamGroup =
+  | "dep_apch"
   | "runway"
   | "taxiway"
   | "fuel"
@@ -90,7 +91,7 @@ export interface NotamItem {
   excluded?: boolean;
 }
 
-export type FirGroup = "airspace" | "navaids" | "obstacles" | "other";
+export type FirGroup = "dep_apch" | "airspace" | "navaids" | "obstacles" | "other";
 
 export interface FirNotamItem extends NotamItem {
   number: string | null;

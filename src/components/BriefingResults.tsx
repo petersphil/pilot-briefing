@@ -313,6 +313,24 @@ function VoteButtons({
   );
 }
 
+/** Brief heading; Departure / Approach stands out (violet, icon, count). */
+function GroupHeading({ g, count }: { g: NotamItem["group"]; count: number }) {
+  if (g === "dep_apch") {
+    return (
+      <h4 className="mb-1.5 flex items-center gap-1.5 rounded-md bg-fuchsia-500/15 px-2 py-1 text-[12px] font-extrabold uppercase tracking-wide text-fuchsia-300 ring-1 ring-fuchsia-500/50">
+        <span aria-hidden>✈</span>
+        Departure / Approach
+        <span className="ml-auto rounded-full bg-fuchsia-500/30 px-1.5 text-[10px] text-fuchsia-100">{count}</span>
+      </h4>
+    );
+  }
+  return (
+    <h4 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-amber-400/90">
+      {NOTAM_GROUP_LABELS[g]}
+    </h4>
+  );
+}
+
 const ALL_GROUP_ORDER: NotamItem["group"][] = [...NOTAM_GROUP_ORDER, "other"];
 
 /** Every NOTAM for the airport (briefs cached before this change only have grouped ones). */
@@ -360,9 +378,13 @@ function AllNotams({
       {sections.map(({ key, label, items }) =>
         items.length ? (
           <div key={key}>
-            <h4 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-amber-400/90">
-              {label} <span className="text-slate-500">({items.length})</span>
-            </h4>
+            {key === "dep_apch" ? (
+              <GroupHeading g="dep_apch" count={items.length} />
+            ) : (
+              <h4 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-amber-400/90">
+                {label} <span className="text-slate-500">({items.length})</span>
+              </h4>
+            )}
             <ul className="space-y-2">
               {items.map((n) => {
                 const hidden = learnOn && isNotamHidden(n, prefs);
@@ -446,7 +468,8 @@ function NotamCards({
         const hidden: NotamItem[] = [];
         const groups = NOTAM_GROUP_ORDER.map((g) => {
           const list = b.notamsByGroup[g] || [];
-          const applied = applyLearnToGroup(list, prefs, learnOn);
+          // Departure / Approach is never hidden or reordered by Learn.
+          const applied = applyLearnToGroup(list, prefs, learnOn && g !== "dep_apch");
           hidden.push(...applied.hidden);
           return { g, visible: applied.visible, sourceCount: list.length };
         });
@@ -472,9 +495,7 @@ function NotamCards({
                 if (!visible.length) return null;
                 return (
                   <div key={g}>
-                    <h4 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-amber-400/90">
-                      {NOTAM_GROUP_LABELS[g]}
-                    </h4>
+                    <GroupHeading g={g} count={visible.length} />
                     <ul className="space-y-2">
                       {visible.map((n) => {
                         const odd = learnOn && nonStandardTokens(n.text, n.icao).length > 0;
@@ -491,7 +512,7 @@ function NotamCards({
                               enrouteMinutes={enrouteMinutes}
                               highlightNonStandard={learnOn}
                             />
-                            {learnOn && (
+                            {learnOn && n.group !== "dep_apch" && (
                               <VoteButtons
                                 mark={directMark(prefs, n)}
                                 onVote={(vote) => commit(voteNotam(prefs, n, vote))}

@@ -1,9 +1,11 @@
+import { depApchSpans } from "./dep-apch";
+
 /**
  * NOTAM display tokenization: flight-window bold + hazard/RSC spans.
  * Flight window matches TAF: [dep, dep + enroute + 2h].
  */
 
-export type NotamTokenKind = "text" | "hazard" | "rsc" | "caution";
+export type NotamTokenKind = "text" | "hazard" | "rsc" | "caution" | "proc";
 
 export interface NotamDisplayToken {
   text: string;
@@ -310,11 +312,17 @@ function collectRscSpans(text: string): Span[] {
 }
 
 const KIND_RANK: Record<NotamTokenKind, number> = {
-  hazard: 3,
-  caution: 2,
+  hazard: 4,
+  caution: 3,
+  proc: 2,
   rsc: 1,
   text: 0,
 };
+
+/** Departure / approach procedure, minima, climb-gradient and procedure-altitude phrases. */
+function collectProcSpans(text: string): Span[] {
+  return depApchSpans(text).map((s) => ({ ...s, kind: "proc" as const }));
+}
 
 function mergeSpans(...groups: Span[][]): Span[] {
   const all = groups.flat().sort((a, b) => a.start - b.start || b.end - a.end);
@@ -341,7 +349,8 @@ export function tokenizeNotamForDisplay(
   const spans = mergeSpans(
     collectHazardSpans(text),
     collectCautionSpans(text),
-    collectRscSpans(text)
+    collectRscSpans(text),
+    collectProcSpans(text)
   );
   const tokens: NotamDisplayToken[] = [];
   let i = 0;
@@ -362,7 +371,7 @@ export function tokenizeNotamForDisplay(
           rscLevel: p.rscLevel,
         });
       }
-    } else if (span.kind === "hazard" || span.kind === "caution") {
+    } else if (span.kind === "hazard" || span.kind === "caution" || span.kind === "proc") {
       tokens.push({
         text: text.slice(span.start, span.end),
         kind: span.kind,

@@ -5,6 +5,7 @@
  */
 import { nativeAwareFetch } from "./http";
 import { normalizeNavCanadaItems } from "./notams";
+import { isDepApch } from "./dep-apch";
 import type { FirBriefing, FirGroup, FirNotamItem, NotamItem } from "./types";
 
 export const CANADIAN_FIRS: { id: string; name: string }[] = [
@@ -27,8 +28,9 @@ export const FIR_NEARBY_NM = 25;
 /** Q-line radius at/above this is treated as area-wide and always shown. */
 export const FIR_AREA_WIDE_NM = 100;
 
-export const FIR_GROUP_ORDER: FirGroup[] = ["airspace", "navaids", "obstacles", "other"];
+export const FIR_GROUP_ORDER: FirGroup[] = ["dep_apch", "airspace", "navaids", "obstacles", "other"];
 export const FIR_GROUP_LABELS: Record<FirGroup, string> = {
+  dep_apch: "DEPARTURE / APPROACH",
   airspace: "AIRSPACE / RESTRICTIONS",
   navaids: "NAVAIDS / COMMS / GNSS",
   obstacles: "OBSTACLES",
@@ -155,7 +157,7 @@ export function buildFirSection(
       ...n,
       icao: fir,
       number: num,
-      firGroup: firGroupForQcode(q?.qcode),
+      firGroup: isDepApch(n.text) ? "dep_apch" : firGroupForQcode(q?.qcode),
       nearby: isNearby(q, airports),
     });
   }

@@ -24,6 +24,14 @@ function tokenStyle(t: NotamDisplayToken, overlaps: boolean): CSSProperties {
     style.color = "#f97316"; // orange: NOT AUTH, LDA/TODA/ASDA
     return style;
   }
+  if (t.kind === "proc") {
+    // Departure / approach procedure, minima, climb gradient
+    style.fontWeight = 700;
+    style.color = "#f0abfc";
+    style.backgroundColor = "rgba(168, 85, 247, 0.22)";
+    style.borderRadius = 3;
+    return style;
+  }
   if (t.kind === "rsc" && t.rscLevel != null) {
     const c = rscColor(t.rscLevel);
     if (c) {
@@ -60,6 +68,7 @@ export function NotamDisplay({
   const tokens = tokenizeNotamForDisplay(notam.text, overlaps);
 
   const period = overlaps ? null : notamPeriod(notam);
+  const hasTable = /GROUND\s+SPEED|CLIMB\s+RATE/i.test(notam.text);
 
   return (
     <div className={overlaps ? "" : "opacity-60"} data-notam-window={overlaps ? "in" : "out"}>
@@ -70,7 +79,13 @@ export function NotamDisplay({
         {period.perm ? "PERM" : period.end != null ? `${notamTimeShort(period.end)}${period.est ? " EST" : ""}` : "—"}
       </p>
     )}
-    <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-snug">
+    {/* Climb-rate tables (GROUND SPEED / FT/NM columns) keep their alignment: no wrap, scroll sideways. */}
+    <pre
+      className={`font-mono text-[11px] leading-snug ${
+        hasTable ? "overflow-x-auto whitespace-pre pb-1" : "whitespace-pre-wrap break-words"
+      }`}
+      data-hscroll={hasTable ? "" : undefined}
+    >
       {tokens.map((t, i) => {
         if (!highlightNonStandard || t.kind !== "text") {
           return (

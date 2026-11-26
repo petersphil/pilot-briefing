@@ -36,7 +36,9 @@ export function UtcClockStrip({
   departureUtc?: string | null;
   enrouteMinutes?: number | null;
 }) {
-  const [now, setNow] = useState(() => new Date());
+  // null until mounted: the static export is prerendered at build time, so rendering the
+  // build-time clock would cause a hydration mismatch.
+  const [now, setNow] = useState<Date | null>(null);
 
   useEffect(() => {
     const tick = () => setNow(new Date());
@@ -63,7 +65,7 @@ export function UtcClockStrip({
     >
       <div className="mx-auto max-w-lg font-mono tabular-nums">
         <div className="flex items-baseline justify-center gap-1.5 text-[26px] font-extrabold leading-tight tracking-tight text-white">
-          {ddhhmmUtc(now)}
+          {now ? ddhhmmUtc(now) : "-- --:--"}
           <span className="text-sm font-bold text-cyan-300">UTC</span>
         </div>
         <div className="flex items-center gap-1.5 text-[16px] font-bold leading-snug text-slate-100">

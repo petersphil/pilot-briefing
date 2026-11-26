@@ -72,6 +72,9 @@ export function BriefingForm({
   const [depOffset, setDepOffset] = useState(30);
   const [duration, setDuration] = useState(120);
   const [now, setNow] = useState(() => new Date());
+  // Clock labels only after mount (static export is prerendered at build time → hydration mismatch).
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   // Restore last selection on this device
   useEffect(() => {
@@ -182,7 +185,7 @@ export function BriefingForm({
           >
             {DEP_OFFSETS.map((m) => (
               <option key={m} value={m}>
-                {ddhhmm(departureFromOffset(m, now)).slice(3)}z (+{hm(m)})
+                {mounted ? `${ddhhmm(departureFromOffset(m, now)).slice(3)}z ` : ""}(+{hm(m)})
               </option>
             ))}
           </select>

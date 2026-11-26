@@ -1,5 +1,5 @@
 import { lookupIcao } from "./airports";
-import { nativeAwareFetch } from "./http";
+import { SERVER_KEY_SENTINEL, isNativeApp, nativeAwareFetch, proxyBase } from "./http";
 import { fetchFaaNotams, type FaaNotamResponse } from "./faa-notams";
 import type { NotamGroup, NotamItem } from "./types";
 
@@ -253,6 +253,11 @@ async function fetchSkyLinkNotams(icao: string, apiKey: string): Promise<NotamIt
     cache: "no-store",
   });
   if (res.status === 204) return [];
+  if (res.status === 503 && proxyBase() && apiKey === SERVER_KEY_SENTINEL) {
+    throw new Error(
+      `no FAA NOTAMs stored for ${icao} yet, and SkyLink backup is off (server key not set; add a RapidAPI key in Settings)`
+    );
+  }
   if (!res.ok) {
     throw new Error(`SkyLink NOTAM HTTP ${res.status} for ${icao}`);
   }
@@ -301,7 +306,9 @@ export async function fetchNotams(
   const rapidKey =
     (options.rapidApiKey && options.rapidApiKey.trim()) ||
     // Only fall back to env on server; client must pass key via options
-    (typeof window === "undefined" ? rapidApiKeyFromEnv() : undefined);
+    (typeof window === "undefined" ? rapidApiKeyFromEnv() : undefined) ||
+    // Web static build: proxy.php holds the SkyLink key server-side
+    (typeof window !== "undefined" && proxyBase() && !isNativeApp() ? SERVER_KEY_SENTINEL : undefined);
   const unique = Array.from(new Set(icaos.map((c) => c.toUpperCase())));
 
   const caIcaos = unique.filter(isCanadianAirport);

@@ -54,3 +54,4 @@ android/.idea/
 
 # Capacitor stash during export
 src/app/_api_server_only_stash/
+__pycache__/

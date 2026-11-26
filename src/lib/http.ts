@@ -39,6 +39,16 @@ export async function nativeAwareFetch(
     Capacitor.isNativePlatform?.();
 
   if (!useNative) {
+    const proxied = proxiedUrl(url);
+    if (proxied) {
+      // Same-origin PHP proxy (static web build). Browsers drop User-Agent/Referer,
+      // the proxy sets them server-side; only forward the RapidAPI key header.
+      const h = headersToRecord(rest.headers);
+      const fwd: Record<string, string> = { Accept: h.Accept || h.accept || "*/*" };
+      const key = h["x-rapidapi-key"] || h["X-RapidAPI-Key"];
+      if (key && key !== SERVER_KEY_SENTINEL) fwd["x-rapidapi-key"] = key;
+      return fetch(proxied, { method: "GET", headers: fwd, cache: "no-store", signal: rest.signal });
+    }
     return fetch(url, rest);
   }
 
@@ -68,6 +78,23 @@ export async function nativeAwareFetch(
     status: result.status,
     headers: result.headers || {},
   });
+}
+
+/**
+ * Static web build (wx.empressaero.com): NEXT_PUBLIC_PROXY_BASE (e.g. "/api") routes
+ * third-party GETs through same-origin PHP (`${base}/proxy.php?u=…`). Empty on APK/server.
+ */
+export function proxyBase(): string {
+  return (process.env.NEXT_PUBLIC_PROXY_BASE || "").replace(/\/+$/, "");
+}
+
+/** Placeholder key: lets the web build call SkyLink; proxy.php injects its server-side key. */
+export const SERVER_KEY_SENTINEL = "server";
+
+function proxiedUrl(url: string): string | null {
+  const base = proxyBase();
+  if (!base || !/^https?:\/\//i.test(url)) return null;
+  return `${base}/proxy.php?u=${encodeURIComponent(url)}`;
 }
 
 export function isNativeApp(): boolean {

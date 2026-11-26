@@ -9,6 +9,7 @@
     "lint": "next lint",
     "build:airports": "python3 scripts/build-airports.py",
     "build:android": "bash scripts/build-android.sh",
+    "build:web": "bash scripts/build-web.sh",
     "open:android": "npx cap open android",
     "sync:android": "npx cap sync android"
   },

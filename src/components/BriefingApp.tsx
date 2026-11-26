@@ -195,7 +195,9 @@ export function BriefingApp() {
 
           {!data && !loading && (
             <p className="mt-2 text-center text-xs text-slate-600">
-              {clientMode
+              {clientMode && process.env.NEXT_PUBLIC_PROXY_BASE
+                ? "Weather & NOTAMs load in your browser via wx.empressaero.com proxy."
+                : clientMode
                 ? "Weather & NOTAMs load on-device (native HTTP)."
                 : "METARs, TAFs & NOTAMs load via server proxy (no CORS)."}
             </p>

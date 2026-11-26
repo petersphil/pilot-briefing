@@ -71,9 +71,11 @@ export function SettingsPanel({
             />
             <p className="mt-2 text-xs leading-relaxed text-slate-500">
               <strong className="text-slate-400">Personal use only.</strong> Key is stored on this
-              device (localStorage / app preferences) — not uploaded to our servers. Required for
-              US, Caribbean, and other non-Canadian NOTAMs via SkyLink. Canadian NOTAMs (NAV CANADA
-              CFPS) need no key.
+              device (localStorage / app preferences) — not stored on our servers.{" "}
+              {process.env.NEXT_PUBLIC_PROXY_BASE
+                ? "Optional on the website: the server has its own SkyLink key; a key here is used instead of it. "
+                : "Used for US, Caribbean, and other non-Canadian NOTAMs via SkyLink when the FAA store has none. "}
+              Canadian NOTAMs (NAV CANADA CFPS) need no key.
             </p>
           </div>
 

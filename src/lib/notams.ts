@@ -1,11 +1,14 @@
 import { lookupIcao } from "./airports";
 import { nativeAwareFetch } from "./http";
+import { fetchFaaNotams, type FaaNotamResponse } from "./faa-notams";
 import type { NotamGroup, NotamItem } from "./types";
 
 /** Options for client or server callers (avoid raw process.env on client). */
 export interface NotamFetchOptions {
   rapidApiKey?: string;
   enableSampleNotams?: boolean;
+  /** FAA SWIM NOTAM store URL ("" disables). Defaults to env / DEFAULT_FAA_NOTAM_URL. */
+  faaNotamUrl?: string;
 }
 
 /** Ordered groups for UI. */
@@ -312,7 +315,19 @@ export async function fetchNotams(
     return { items, source: "sample", warnings };
   }
 
-  if (otherIcaos.length && !rapidKey) {
+  // FAA SWIM (FNS) store for non-Canadian airports; SkyLink is the fallback.
+  let faa: FaaNotamResponse | null = null;
+  if (otherIcaos.length) {
+    try {
+      faa = await fetchFaaNotams(otherIcaos, options.faaNotamUrl);
+    } catch (e) {
+      faa = null;
+      if (!rapidKey) warnings.push(`FAA NOTAM store unavailable: ${(e as Error).message}`);
+    }
+  }
+  const faaHasAny = (icao: string) => (faa?.items?.[icao]?.length ?? 0) > 0;
+
+  if (otherIcaos.length && !rapidKey && !otherIcaos.every(faaHasAny)) {
     warnings.push(
       "NOTAMs: enter a RapidAPI key in Settings (or set RAPIDAPI_KEY on the server) for SkyLink NOTAMs on non-Canadian airports."
     );
@@ -325,6 +340,15 @@ export async function fetchNotams(
           const list = await fetchNavCanadaNotams(icao);
           items.set(icao, keepPrimary(list));
           sourcesUsed.add("navcanada-cfps");
+          return;
+        }
+
+        if (faaHasAny(icao)) {
+          const list = (faa!.items[icao] || []).map((n) =>
+            toNotamItem(icao, n.id || `${icao}-faa`, n.raw || n.text, n.start ?? null, n.end ?? null)
+          );
+          items.set(icao, keepPrimary(list));
+          sourcesUsed.add("faa-swim");
           return;
         }
 

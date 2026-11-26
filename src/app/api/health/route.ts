@@ -13,7 +13,7 @@ export async function GET() {
     airports: getAirportDbMeta(),
     notamSources: {
       canada: "navcanada-cfps",
-      other: skylinkConfigured ? "skylink-rapidapi" : "unconfigured",
+      other: skylinkConfigured ? "faa-swim+skylink-rapidapi" : "faa-swim",
     },
     skylinkConfigured,
     /** @deprecated Prefer skylinkConfigured — FAA OAuth is no longer primary. */

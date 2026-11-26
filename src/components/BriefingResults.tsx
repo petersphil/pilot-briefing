@@ -18,7 +18,7 @@ import {
   type LearnVote,
 } from "@/lib/notam-learn";
 import { AtisSheet } from "./AtisSheet";
-import { Tabs, type TabKey } from "./Tabs";
+import { AirportTabJump, Tabs, type TabKey } from "./Tabs";
 import { NOTAM_GROUP_LABELS, NOTAM_GROUP_ORDER } from "@/lib/notams-client";
 import { worstCategoryInFlightWindow } from "@/lib/taf";
 import { atisLinkForAirport, type AtisLink } from "@/lib/atis";
@@ -68,14 +68,20 @@ function formatUtc(iso: string) {
   }
 }
 
+type Jump = { tab: TabKey; onJump: (k: TabKey, icao: string) => void };
+
 function AirportHeader({
   b,
   atis,
   onOpenAtis,
+  category,
+  jump,
 }: {
   b: AirportBriefing;
   atis?: AtisLink | null;
   onOpenAtis?: () => void;
+  category?: FlightCategory | string;
+  jump?: Jump;
 }) {
   return (
     <div className="flex items-start justify-between gap-2">
@@ -94,7 +100,7 @@ function AirportHeader({
         </p>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1.5">
-        <CategoryBadge category={b.flightCategory} />
+        <CategoryBadge category={(category ?? b.flightCategory) as FlightCategory} />
         {atis && onOpenAtis && (
           <button
             type="button"
@@ -104,33 +110,57 @@ function AirportHeader({
             {atis.label}
           </button>
         )}
+        {jump && <AirportTabJump active={jump.tab} icao={b.airport.icao} onJump={jump.onJump} />}
       </div>
     </div>
   );
 }
 
+function cardId(tab: TabKey, icao: string) {
+  return `card-${tab}-${icao}`;
+}
+
+function cardClass(flash: string | null, icao: string) {
+  return `scroll-mt-28 rounded-xl bg-slate-900/90 p-3 ring-1 transition-shadow duration-500 ${
+    flash === icao ? "ring-2 ring-cyan-400 shadow-lg shadow-cyan-500/30" : "ring-slate-800"
+  }`;
+}
+
+type CardNav = {
+  onOpenAtis: (link: AtisLink) => void;
+  onJump: (k: TabKey, icao: string) => void;
+  flash: string | null;
+};
+
+function atisFor(b: AirportBriefing) {
+  // Only airports that are reporting a METAR get an ATIS button
+  return b.metar ? atisLinkForAirport(b.airport) : null;
+}
+
 function MetarCards({
   airports,
   onOpenAtis,
+  onJump,
+  flash,
 }: {
   airports: AirportBriefing[];
-  onOpenAtis: (link: AtisLink) => void;
-}) {
+} & CardNav) {
   return (
     <div className="space-y-3">
       {airports.map((b) => {
-        // Only airports that are reporting a METAR get an ATIS button
-        const atis = b.metar ? atisLinkForAirport(b.airport) : null;
+        const atis = atisFor(b);
         return (
           <article
             key={b.airport.icao}
-            className="rounded-xl bg-slate-900/90 p-3 ring-1 ring-slate-800"
+            id={cardId("metars", b.airport.icao)}
+            className={cardClass(flash, b.airport.icao)}
             style={{ borderLeft: `4px solid ${cardBorder(b.flightCategory)}` }}
           >
             <AirportHeader
               b={b}
               atis={atis}
               onOpenAtis={atis ? () => onOpenAtis(atis) : undefined}
+              jump={{ tab: "metars", onJump }}
             />
             {b.metar ? (
               <MetarRawDisplay rawOb={b.metar.rawOb} />
@@ -153,11 +183,14 @@ function TafCards({
   airports,
   departureUtc,
   enrouteMinutes,
+  onOpenAtis,
+  onJump,
+  flash,
 }: {
   airports: AirportBriefing[];
   departureUtc: string;
   enrouteMinutes: number;
-}) {
+} & CardNav) {
   const dep = new Date(departureUtc);
   return (
     <div className="space-y-3">
@@ -170,19 +203,17 @@ function TafCards({
         return (
           <article
             key={b.airport.icao}
-            className="rounded-xl bg-slate-900/90 p-3 ring-1 ring-slate-800"
+            id={cardId("tafs", b.airport.icao)}
+            className={cardClass(flash, b.airport.icao)}
             style={{ borderLeft: `4px solid ${cardBorder(cat)}` }}
           >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <RoleChip role={b.airport.role} />
-                  <span className="font-mono text-lg font-bold text-white">{b.airport.icao}</span>
-                </div>
-                <p className="mt-0.5 text-xs text-slate-400 line-clamp-1">{b.airport.name}</p>
-              </div>
-              <CategoryBadge category={cat} />
-            </div>
+            <AirportHeader
+              b={b}
+              category={cat}
+              atis={atisFor(b)}
+              onOpenAtis={atisFor(b) ? () => onOpenAtis(atisFor(b)!) : undefined}
+              jump={{ tab: "tafs", onJump }}
+            />
             {b.taf?.rawTAF ? (
               <>
                 {depSnap?.summary && (
@@ -284,11 +315,14 @@ function NotamCards({
   airports,
   departureUtc,
   enrouteMinutes,
+  onOpenAtis,
+  onJump,
+  flash,
 }: {
   airports: AirportBriefing[];
   departureUtc: string;
   enrouteMinutes: number;
-}) {
+} & CardNav) {
   const winEndMin = enrouteMinutes + 120;
   const [prefs, setPrefs] = useState<LearnPrefs>(emptyLearnPrefs);
   useEffect(() => {
@@ -327,8 +361,17 @@ function NotamCards({
         });
         const anySource = groups.some((g) => g.sourceCount > 0);
         return (
-          <article key={b.airport.icao} className="rounded-xl bg-slate-900/90 p-3 ring-1 ring-slate-800">
-            <AirportHeader b={b} />
+          <article
+            key={b.airport.icao}
+            id={cardId("notams", b.airport.icao)}
+            className={cardClass(flash, b.airport.icao)}
+          >
+            <AirportHeader
+              b={b}
+              atis={atisFor(b)}
+              onOpenAtis={atisFor(b) ? () => onOpenAtis(atisFor(b)!) : undefined}
+              jump={{ tab: "notams", onJump }}
+            />
             <div className="mt-3 space-y-3">
               {groups.map(({ g, visible }) => {
                 if (!visible.length) return null;
@@ -418,6 +461,26 @@ export function BriefingResults({ data }: { data: BriefingResponse }) {
   const [tab, setTab] = useState<TabKey>("metars");
   const [atisLink, setAtisLink] = useState<AtisLink | null>(null);
   const [touchStart, setTouchStart] = useState<{ x: number; y: number } | null>(null);
+  const [jumpTo, setJumpTo] = useState<{ tab: TabKey; icao: string; n: number } | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+
+  // Per-airport METAR/TAF/NOTAM row: switch tab, then scroll to and flash that airport.
+  function onJump(k: TabKey, icao: string) {
+    setTab(k);
+    setJumpTo({ tab: k, icao, n: Date.now() });
+  }
+  useEffect(() => {
+    if (!jumpTo || jumpTo.tab !== tab) return;
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(cardId(jumpTo.tab, jumpTo.icao))?.scrollIntoView({ block: "start" });
+      setFlash(jumpTo.icao);
+    });
+    const t = window.setTimeout(() => setFlash(null), 1600);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(t);
+    };
+  }, [jumpTo, tab]);
 
   // Swipe left/right on the briefing to move between METARs, TAFs and NOTAMs.
   function onTouchEnd(e: TouchEvent) {
@@ -451,13 +514,16 @@ export function BriefingResults({ data }: { data: BriefingResponse }) {
         onTouchEnd={onTouchEnd}
       >
         {tab === "metars" && (
-          <MetarCards airports={data.airports} onOpenAtis={setAtisLink} />
+          <MetarCards airports={data.airports} onOpenAtis={setAtisLink} onJump={onJump} flash={flash} />
         )}
         {tab === "tafs" && (
           <TafCards
             airports={data.airports}
             departureUtc={data.departureUtc}
             enrouteMinutes={data.enrouteMinutes}
+            onOpenAtis={setAtisLink}
+            onJump={onJump}
+            flash={flash}
           />
         )}
         {tab === "notams" && (
@@ -465,6 +531,9 @@ export function BriefingResults({ data }: { data: BriefingResponse }) {
             airports={data.airports}
             departureUtc={data.departureUtc}
             enrouteMinutes={data.enrouteMinutes}
+            onOpenAtis={setAtisLink}
+            onJump={onJump}
+            flash={flash}
           />
         )}
       </div>

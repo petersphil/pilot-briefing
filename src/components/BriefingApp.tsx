@@ -123,7 +123,7 @@ export function BriefingApp() {
         enrouteMinutes={showResults && data ? data.enrouteMinutes : enrouteMinutes}
       />
       <div
-        className={`mx-auto flex min-h-dvh max-w-lg flex-col px-4 pt-16 ${
+        className={`mx-auto flex min-h-dvh max-w-lg flex-col px-4 pt-[5.25rem] ${
           showResults ? "pb-28" : "pb-10"
         }`}
         onTouchStart={(e) => {

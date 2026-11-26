@@ -5,11 +5,12 @@ var fs = require('fs');
 var path = require('path');
 var ROOT = __dirname;
 process.chdir(ROOT);
-try {
+function loadEnv() { try {
   fs.readFileSync(path.join(ROOT, '.env'), 'utf8').split('\n').forEach(function (l) {
-    var m = /^([A-Z_]+)=(.*)$/.exec(l); if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
+    var m = /^([A-Z_]+)=(.*)$/.exec(l); if (m) process.env[m[1]] = m[2];
   });
-} catch (e) {}
+} catch (e) {} }
+loadEnv();
 var solace = require(process.env.SOLCLIENT || path.join(ROOT, 'package'));
 var parse = require('./fns-parse').parseFnsMessage;
 
@@ -104,6 +105,7 @@ function onMessage(m) {
 }
 
 function connect() {
+  loadEnv(); // pick up a corrected password without a restart
   if (!process.env.FAA_SCDS_PASSWORD) { st.lastError = 'FAA_SCDS_PASSWORD missing'; return scheduleReconnect(600000); }
   try { if (session) session.dispose(); } catch (e) {}
   st.lastConnectAt = new Date().toISOString();

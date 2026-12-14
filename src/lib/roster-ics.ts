@@ -8,6 +8,7 @@
  * "CHECK_IN" events (LOCATION = station) give the duty check-in time. Everything else is ignored.
  */
 import { resolveCode } from "./airports";
+import { hhmmIn, tzForCode } from "./roster-tz";
 
 export interface RosterCrew {
   role: string;
@@ -29,6 +30,15 @@ export interface RosterLeg {
   arrLocal: string | null; // "1355"
   crew: RosterCrew[];
   checkInUtc?: string | null;
+  /** PDF rosters: the roster owner is deadheading / positioning on this leg. */
+  ownDeadhead?: boolean;
+  /** PDF rosters: qualifier badge from the leg row, e.g. ["Y","X"]. */
+  qual?: string[];
+  reg?: string;
+  acType?: string;
+  flightNo?: string;
+  /** An airport's time zone was unknown: UTC times are only approximate (local time shown). */
+  tzUnknown?: boolean;
 }
 
 export interface RosterCheckIn {
@@ -154,6 +164,11 @@ function stripEmoji(s: string): string {
   return s.replace(/[^\x20-\x7E]/g, " ").replace(/\s+/g, " ").trim();
 }
 
+function zoneHhmm(iata: string, d: Date): string | null {
+  const tz = tzForCode(iata);
+  return tz ? hhmmIn(d.getTime(), tz) : null;
+}
+
 export function parseRosterIcs(text: string): ParsedRoster {
   const legs: RosterLeg[] = [];
   const checkIns: RosterCheckIn[] = [];
@@ -187,8 +202,8 @@ export function parseRosterIcs(text: string): ParsedRoster {
       arrIcao: iataToIcao(arr),
       depUtc: start.toISOString(),
       arrUtc: end.toISOString(),
-      depLocal: lt?.dep ?? null,
-      arrLocal: lt?.arr ?? null,
+      depLocal: lt?.dep ?? zoneHhmm(dep, start),
+      arrLocal: lt?.arr ?? zoneHhmm(arr, end),
       crew: parseCrew(location),
     });
   }
@@ -205,6 +220,7 @@ export function parseRosterIcs(text: string): ParsedRoster {
 
 /** Deadhead for this user: their own employee number carries DHD. Unknown user → false. */
 export function isDeadheadFor(leg: RosterLeg, myEmpNo: string | null | undefined): boolean {
+  if (leg.ownDeadhead) return true;
   const me = (myEmpNo || "").trim().replace(/^0+/, "");
   if (!me) return false;
   return leg.crew.some((c) => c.empNo.replace(/^0+/, "") === me && c.deadhead);

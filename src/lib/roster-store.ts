@@ -10,13 +10,15 @@ import { isGoogleIcalUrl, parseRosterIcs, pruneLegs, type RosterLeg } from "./ro
 export const ROSTER_KEY = "pilot-briefing.roster.v1";
 
 export interface StoredRoster {
-  source: "url" | "file" | null;
+  source: "pdf" | "url" | "file" | null;
   url: string; // secret iCal address ("" when using a file)
   fileName?: string;
   empNo: string;
   hideCrew: boolean;
   legs: RosterLeg[];
   fetchedAt: string | null;
+  /** PDF rosters: generation stamp from the PDF header, e.g. "14 Dec 02:59". */
+  stamp?: string;
 }
 
 export const EMPTY_ROSTER: StoredRoster = { source: null, url: "", empNo: "", hideCrew: false, legs: [], fetchedAt: null };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { groupDutyDays, isDeadheadFor, nextLeg, type RosterLeg } from "@/lib/roster-ics";
+import { groupDutyDays, isDeadheadFor, nextLeg, pruneLegs, type RosterLeg } from "@/lib/roster-ics";
 import { fetchRosterIcs, legsFromIcs, type StoredRoster, EMPTY_ROSTER } from "@/lib/roster-store";
 import { legAirports } from "@/lib/roster-brief";
 
@@ -58,6 +58,9 @@ export function RosterPanel({
   const [setupOpen, setSetupOpen] = useState(!configured);
   const [urlDraft, setUrlDraft] = useState("");
   const [fileError, setFileError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string[]>([]);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const pdfRef = useRef<HTMLInputElement>(null);
   const [testing, setTesting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const now = Date.now();
@@ -84,6 +87,43 @@ export function RosterPanel({
       setFileError((e as Error).message);
     } finally {
       setTesting(false);
+    }
+  }
+
+  /** Read a roster PDF entirely in this browser; keep only the parsed legs and crew. */
+  async function onPdf(f: File | undefined) {
+    if (!f) return;
+    setFileError(null);
+    setNotice([]);
+    if (f.size > 20 * 1024 * 1024) {
+      setFileError("File is larger than 20 MB.");
+      return;
+    }
+    setPdfBusy(true);
+    try {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      if (Array.from(bytes.slice(0, 5)).map((c) => String.fromCharCode(c)).join("") !== "%PDF-") throw new Error("That is not a PDF file.");
+      const { parseRosterPdf } = await import("@/lib/roster-pdf-reader");
+      const parsed = await parseRosterPdf(bytes);
+      const legs = pruneLegs(parsed.legs);
+      if (!parsed.legs.length) throw new Error("No flight legs found. Is this a RAIDO crew roster PDF? " + parsed.warnings.join(" "));
+      onChange({
+        ...roster,
+        source: "pdf",
+        url: "",
+        fileName: undefined,
+        legs,
+        stamp: parsed.generatedLabel || undefined,
+        empNo: roster.empNo || parsed.ownerEmpNo || "",
+        fetchedAt: new Date().toISOString(),
+      });
+      setNotice(legs.length ? parsed.warnings : [...parsed.warnings, "All legs in this PDF are already more than 24 h in the past."]);
+      setSetupOpen(false);
+    } catch (e) {
+      setFileError((e as Error).message || "Could not read that PDF.");
+    } finally {
+      setPdfBusy(false);
+      if (pdfRef.current) pdfRef.current.value = "";
     }
   }
 
@@ -139,8 +179,18 @@ export function RosterPanel({
 
       {configured && (
         <p className="mb-2 text-[11px] text-slate-500" data-testid="roster-fetched">
-          {roster.source === "url" ? "Calendar link" : `File ${roster.fileName || ".ics"}`} · last fetched {ago(roster.fetchedAt, now)}
+          {roster.source === "pdf"
+            ? `Roster PDF${roster.stamp ? ` · Roster from ${roster.stamp}` : ""} · loaded `
+            : roster.source === "url"
+              ? "Calendar link · last fetched "
+              : `File ${roster.fileName || ".ics"} · last fetched `}
+          {ago(roster.fetchedAt, now)}
           {roster.empNo ? "" : " · add your employee number to mark deadheads"}
+        </p>
+      )}
+      {notice.length > 0 && (
+        <p className="mb-2 rounded-lg border border-amber-800 bg-amber-950/40 px-2 py-1.5 text-[11px] text-amber-200" data-testid="roster-notice">
+          {notice.join(" ")}
         </p>
       )}
       {refreshError && (
@@ -151,6 +201,32 @@ export function RosterPanel({
 
       {setupOpen && (
         <div className="mb-3 space-y-3 rounded-xl bg-slate-950/50 p-3 ring-1 ring-slate-800">
+          <div>
+            <span className={caption}>Roster PDF (recommended)</span>
+            <label
+              className={`block w-full cursor-pointer rounded-xl bg-gradient-to-r from-cyan-500 to-teal-400 px-4 py-3 text-center text-sm font-bold uppercase tracking-wide text-slate-950 ${
+                disabled || pdfBusy ? "pointer-events-none opacity-50" : ""
+              }`}
+            >
+              {pdfBusy ? "Reading PDF…" : "Upload roster PDF"}
+              <input
+                ref={pdfRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                disabled={disabled || pdfBusy}
+                onChange={(e) => onPdf(e.target.files?.[0])}
+                className="sr-only"
+                data-testid="roster-pdf-input"
+              />
+            </label>
+            <span className="mt-1 block text-[11px] text-slate-500">
+              Export your roster from RAIDO with crew names. The PDF is read in this browser only: it is never uploaded or stored,
+              only the legs and crew are kept on this device.
+            </span>
+          </div>
+          <details className="rounded-lg ring-1 ring-slate-800" data-testid="other-ways">
+            <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-300">Other ways to load</summary>
+            <div className="space-y-3 px-3 pb-3">
           <label className="block">
             <span className={caption}>Calendar secret iCal address</span>
             <input
@@ -187,6 +263,8 @@ export function RosterPanel({
               className="block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-100"
             />
           </label>
+            </div>
+          </details>
           <label className="block">
             <span className={caption}>My employee number (optional)</span>
             <input
@@ -209,9 +287,9 @@ export function RosterPanel({
           </label>
           {fileError && <p className="rounded-lg border border-red-800 bg-red-950/50 px-2 py-1.5 text-xs text-red-200">{fileError}</p>}
           <p className="text-[11px] leading-relaxed text-slate-400" data-testid="roster-privacy">
-            🔒 Your roster stays on this device. It is not stored on the server: the link is passed through only to download
-            the calendar, and nothing is saved or logged there. Legs older than 24 h are deleted automatically. Follow your
-            company&apos;s policy on roster and crew data.
+            🔒 Your roster stays on this device. It is not stored on the server: a PDF is read in your browser and never
+            uploaded; a calendar link is passed through only to download the calendar, and nothing is saved or logged there.
+            Legs older than 24 h are deleted automatically. Follow your company&apos;s policy on roster and crew data.
           </p>
           {configured && (
             <button
@@ -219,6 +297,7 @@ export function RosterPanel({
               onClick={() => {
                 if (window.confirm("Delete the roster link, employee number and all legs from this device?")) {
                   onForget();
+                  setNotice([]);
                   setSetupOpen(true);
                 }
               }}
@@ -279,6 +358,17 @@ function OpsBadge({ dh }: { dh: boolean }) {
   );
 }
 
+function LegBadges({ leg }: { leg: RosterLeg }) {
+  return (
+    <>
+      {leg.qual && leg.qual.length > 0 && (
+        <span className="rounded bg-slate-700 px-1 py-0.5 text-[9px] font-bold text-slate-200" title="Pilot qualifier">{leg.qual.join(",")}</span>
+      )}
+      {leg.tzUnknown && <span className="rounded bg-amber-800/80 px-1 py-0.5 text-[9px] font-bold text-amber-100" title="Airport time zone unknown">LOCAL ONLY</span>}
+    </>
+  );
+}
+
 function CrewList({ leg, roster }: { leg: RosterLeg; roster: StoredRoster }) {
   if (!leg.crew.length) return null;
   if (roster.hideCrew) return <p className="mt-1 text-[11px] text-slate-500">{leg.crew.length} crew (names hidden)</p>;
@@ -289,7 +379,7 @@ function CrewList({ leg, roster }: { leg: RosterLeg; roster: StoredRoster }) {
         <li key={i} className="flex gap-2">
           <span className="w-8 shrink-0 font-semibold text-cyan-300">{c.role}</span>
           <span className={me && c.empNo.replace(/^0+/, "") === me ? "font-semibold text-white" : ""}>{c.name}</span>
-          <span className="text-slate-500">#{c.empNo}</span>
+          {c.empNo && <span className="text-slate-500">#{c.empNo}</span>}
           {c.deadhead && <span className="text-violet-300">DHD</span>}
         </li>
       ))}
@@ -317,6 +407,7 @@ function LegRow({ leg, roster, onBrief, disabled, isNext }: { leg: RosterLeg; ro
           <div className="flex items-center gap-2 text-sm">
             {legRoute(leg)}
             <OpsBadge dh={dh} />
+            <LegBadges leg={leg} />
             {isNext && <span className="text-[10px] font-bold text-cyan-300">NEXT</span>}
           </div>
           <div className="text-[11px] text-slate-400">{times(leg)}</div>
@@ -346,8 +437,14 @@ function NextLegCard({ leg, roster, onBrief, disabled, now }: { leg: RosterLeg; 
         <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">Next leg · {when}</span>
         <OpsBadge dh={dh} />
       </div>
-      <div className="text-lg">{legRoute(leg)}</div>
+      <div className="flex items-center gap-2 text-lg">
+        {legRoute(leg)}
+        <LegBadges leg={leg} />
+      </div>
       <div className="text-xs text-slate-300">{times(leg)}</div>
+      {(leg.flightNo || leg.reg || leg.acType) && (
+        <div className="text-[11px] text-slate-500">{[leg.flightNo, leg.reg, leg.acType].filter(Boolean).join(" · ")}</div>
+      )}
       {leg.checkInUtc && <div className="text-[11px] text-slate-400">Check-in {utcHm(leg.checkInUtc)}</div>}
       <div className="mt-1 text-[11px] text-slate-400">
         Brief: {a.departure} → {a.destination}

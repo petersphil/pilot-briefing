@@ -14,11 +14,11 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Pilot Briefing · Phil Peters",
+  title: "Pilot Briefing · Empress Aero",
   description:
     "Mobile-first IFR flight briefing: METAR, TAF, and NOTAMs for Canada, USA, and the Caribbean.",
   applicationName: "Pilot Briefing",
-  authors: [{ name: "Phil Peters" }],
+  authors: [{ name: "Empress Aero" }],
   icons: {
     icon: [{ url: "/icon.png", type: "image/png" }],
     apple: [{ url: "/icon.png" }],

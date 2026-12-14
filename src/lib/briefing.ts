@@ -16,7 +16,7 @@ export async function buildBriefing(
   const warnings: string[] = [];
   const { airports: resolved, errors } = req.airports?.length
     ? resolveList(req.airports)
-    : resolveLeg(req.departure || "", req.destination || "", req.alternates || []);
+    : resolveLeg(req.departure || "", req.destination || "", req.alternates || [], req.enroute || []);
   warnings.push(...errors);
 
   if (!resolved.length) {

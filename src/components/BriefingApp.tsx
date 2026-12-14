@@ -6,11 +6,36 @@ import { BriefingResults } from "./BriefingResults";
 import { UtcClockStrip } from "./UtcClockStrip";
 import { buildBriefing } from "@/lib/briefing";
 import { shouldUseClientBriefing } from "@/lib/http";
-import type { BriefingResponse } from "@/lib/types";
+import type { BriefingRequest, BriefingResponse } from "@/lib/types";
+import { RosterPanel, utcDay, utcHm } from "./RosterPanel";
+import { TermsDialog } from "./TermsGate";
+import { acceptTerms, termsAccepted } from "@/lib/terms";
+import { EMPTY_ROSTER, fetchRosterIcs, forgetRoster, legsFromIcs, loadRoster, saveRoster, type StoredRoster } from "@/lib/roster-store";
+import { nextLeg, type RosterLeg } from "@/lib/roster-ics";
+import { legAirports } from "@/lib/roster-brief";
+
+/** Region form values, or a roster leg (departure/destination/alternates/enroute, airports empty). */
+type RunValues = BriefingFormValues & Partial<Pick<BriefingRequest, "departure" | "destination" | "alternates" | "enroute">>;
+
+/** Briefing request for one roster leg. Only airport codes and times; never crew data. */
+function legValues(leg: RosterLeg): RunValues {
+  const a = legAirports(leg);
+  const mins = Math.max(30, Math.round((Date.parse(leg.arrUtc) - Date.parse(leg.depUtc)) / 60000));
+  return {
+    airports: [],
+    label: `${leg.depIata} → ${leg.arrIata} · ${utcDay(leg.depUtc)} ${utcHm(leg.depUtc)}`,
+    departureUtc: leg.depUtc,
+    enrouteMinutes: mins,
+    departure: a.departure,
+    destination: a.destination,
+    alternates: a.alternates,
+    enroute: a.enroute,
+  };
+}
 
 const CACHE_KEY = "pilot-briefing.last.v1";
 
-type CachedBriefing = { values: BriefingFormValues; data: BriefingResponse; savedAt: string };
+type CachedBriefing = { values: RunValues; data: BriefingResponse; savedAt: string };
 
 function ageText(fromIso: string, now: number): { text: string; stale: boolean } {
   const mins = Math.max(0, Math.floor((now - new Date(fromIso).getTime()) / 60000));
@@ -26,11 +51,72 @@ export function BriefingApp() {
   const [departureUtc, setDepartureUtc] = useState<string | null>(null);
   const [enrouteMinutes, setEnrouteMinutes] = useState<number | null>(null);
   const clientMode = shouldUseClientBriefing();
-  const [lastValues, setLastValues] = useState<BriefingFormValues | null>(null);
+  const [lastValues, setLastValues] = useState<RunValues | null>(null);
+  // Terms gate: null until mounted (static export prerender), then accepted or not.
+  const [termsOk, setTermsOk] = useState<boolean | null>(null);
+  const [showTerms, setShowTerms] = useState(false);
+  const [roster, setRosterState] = useState<StoredRoster>(EMPTY_ROSTER);
+  const [rosterRefreshing, setRosterRefreshing] = useState(false);
+  const [rosterError, setRosterError] = useState<string | null>(null);
+  const rosterAutoFetched = useRef(false);
   const [fromCache, setFromCache] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [pull, setPull] = useState(0);
   const pullStart = useRef<number | null>(null);
+
+  useEffect(() => {
+    setTermsOk(termsAccepted());
+    setRosterState(loadRoster());
+  }, []);
+
+  const setRoster = useCallback((r: StoredRoster) => {
+    setRosterState(r);
+    saveRoster(r);
+  }, []);
+
+  const refreshRoster = useCallback(
+    async (url: string) => {
+      if (!termsAccepted() || !url) return;
+      setRosterRefreshing(true);
+      setRosterError(null);
+      try {
+        const legs = legsFromIcs(await fetchRosterIcs(url));
+        setRosterState((cur) => {
+          const next = { ...cur, legs, fetchedAt: new Date().toISOString() };
+          saveRoster(next);
+          return next;
+        });
+      } catch (e) {
+        setRosterError((e as Error).message);
+      } finally {
+        setRosterRefreshing(false);
+      }
+    },
+    []
+  );
+
+  // Re-fetch the roster calendar each time the page opens (after the terms are accepted).
+  useEffect(() => {
+    if (!termsOk || rosterAutoFetched.current) return;
+    const r = loadRoster();
+    if (r.source === "url" && r.url) {
+      rosterAutoFetched.current = true;
+      refreshRoster(r.url);
+    }
+  }, [termsOk, refreshRoster]);
+
+  function doForgetRoster() {
+    forgetRoster();
+    setRosterState({ ...EMPTY_ROSTER });
+    setRosterError(null);
+    // The saved last briefing of a roster leg carries its route and times: drop it too.
+    try {
+      const raw = localStorage.getItem(CACHE_KEY);
+      if (raw && (JSON.parse(raw) as CachedBriefing)?.values?.departure) localStorage.removeItem(CACHE_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
 
   // Open straight to the last saved briefing (works offline).
   useEffect(() => {
@@ -61,7 +147,11 @@ export function BriefingApp() {
     setEnrouteMinutes(enroute);
   }, []);
 
-  async function run(values: BriefingFormValues, opts: { refresh?: boolean } = {}) {
+  async function run(values: RunValues, opts: { refresh?: boolean } = {}) {
+    if (!termsAccepted()) {
+      setTermsOk(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     setDepartureUtc(values.departureUtc);
@@ -89,7 +179,7 @@ export function BriefingApp() {
     }
   }
 
-  function onResult(values: BriefingFormValues, result: BriefingResponse) {
+  function onResult(values: RunValues, result: BriefingResponse) {
     setData(result);
     setLastValues(values);
     setFromCache(false);
@@ -155,11 +245,23 @@ export function BriefingApp() {
                 </div>
                 <div>
                   <h1 className="text-lg font-bold tracking-tight text-white">Pilot Briefing</h1>
-                  <p className="text-xs text-slate-400">Phil Peters · CA / USA / Caribbean · UTC</p>
+                  <p className="text-xs text-slate-400">CA / USA / Caribbean · UTC</p>
                 </div>
               </div>
             </div>
           </header>
+
+          <RosterPanel
+            roster={roster}
+            onChange={setRoster}
+            onBrief={(leg) => run(legValues(leg))}
+            onForget={doForgetRoster}
+            refreshing={rosterRefreshing}
+            refreshError={rosterError}
+            onRefresh={refreshRoster}
+            disabled={!termsOk}
+            briefLoading={loading}
+          />
 
           <section className="mb-6 rounded-2xl bg-slate-900/70 p-4 shadow-xl shadow-black/40 ring-1 ring-slate-800">
             <BriefingForm onSubmit={(v) => run(v)} loading={loading} onScheduleChange={onScheduleChange} />
@@ -233,11 +335,44 @@ export function BriefingApp() {
                 {error}
               </div>
             )}
+            {(() => {
+              const nl = nextLeg(roster.legs);
+              if (!nl) return null;
+              const v = legValues(nl);
+              if (data.label === v.label) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => run(v)}
+                  disabled={loading}
+                  className="mb-3 w-full rounded-xl bg-cyan-950/50 px-3 py-2 text-left text-xs text-cyan-200 ring-1 ring-cyan-800/70 disabled:opacity-50"
+                  data-testid="next-leg-banner"
+                >
+                  <span className="font-bold">Next leg</span> · {v.label} · <span className="font-bold underline">Brief it</span>
+                </button>
+              );
+            })()}
             <BriefingResults data={data} />
           </>
         )}
 
+        <footer className="mt-auto pt-6 text-center text-[11px] text-slate-500">
+          <button type="button" onClick={() => setShowTerms(true)} className="underline hover:text-slate-300">
+            Terms &amp; Privacy
+          </button>
+        </footer>
+
       </div>
+      {termsOk === false && (
+        <TermsDialog
+          mode="gate"
+          onAccept={() => {
+            acceptTerms();
+            setTermsOk(true);
+          }}
+        />
+      )}
+      {showTerms && termsOk !== false && <TermsDialog mode="view" onClose={() => setShowTerms(false)} />}
     </>
   );
 }

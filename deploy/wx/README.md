@@ -48,3 +48,13 @@ Edit `~/wx-config.php` in cPanel File Manager: `return array('RAPIDAPI_KEY' => '
 Run the normal `output: 'standalone'` build as a cPanel Node app (Setup Node.js App, docroot wx):
 `/api/briefing` builds the briefing server-side in one request (fewer round trips from phones, one
 shared cache), `RAPIDAPI_KEY` moves to the app env, and `proxy.php` can be retired.
+
+## Roster mode (proxy.php POST)
+
+The Roster panel loads a Google Calendar *secret iCal address* through `api/proxy.php` using
+**POST** (body `u=…`), never GET, so the address never appears in access logs. Roster mode allows
+only `https://calendar.google.com/calendar/ical/<id>/private-<hex>/basic.ics`; same-origin only
+(`Origin` must equal this host, plus `X-Roster-Request: 1`); 5 MB cap; 20 s timeout; 20 requests
+per 10 min per IP (hashed-IP counter file only); no file cache, no logging, `Cache-Control: no-store`.
+Roster content is never written to disk. Parsing, crew data and the address live only in the
+user's browser (localStorage key `pilot-briefing.roster.v1`).

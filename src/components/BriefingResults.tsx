@@ -43,12 +43,14 @@ function RoleChip({ role }: { role: string }) {
 function roleLabel(role: string) {
   if (role === "departure") return "DEP";
   if (role === "destination") return "DEST";
+  if (role === "enroute") return "ENR";
   return "ALT";
 }
 
 function roleClass(role: string) {
   if (role === "departure") return "bg-emerald-700/80 text-emerald-100";
   if (role === "destination") return "bg-sky-700/80 text-sky-100";
+  if (role === "enroute") return "bg-slate-700/80 text-slate-200";
   return "bg-amber-700/80 text-amber-100";
 }
 

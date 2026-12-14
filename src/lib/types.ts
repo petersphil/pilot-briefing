@@ -1,6 +1,6 @@
 export type FlightCategory = "VFR" | "MVFR" | "IFR" | "LIFR" | "UNK";
 
-export type AirportRole = "departure" | "destination" | "alternate" | "region";
+export type AirportRole = "departure" | "destination" | "alternate" | "enroute" | "region";
 
 export interface Airport {
   icao: string;
@@ -141,6 +141,8 @@ export interface BriefingRequest {
   departure?: string;
   destination?: string;
   alternates?: string[];
+  /** Leg mode: airports near the route (role "enroute"). */
+  enroute?: string[];
   departureUtc: string;
   enrouteMinutes: number;
 }

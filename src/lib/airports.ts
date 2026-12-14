@@ -80,10 +80,12 @@ function guessCountry(icao: string): string {
 export function resolveLeg(
   departure: string,
   destination: string,
-  alternates: string[]
+  alternates: string[],
+  enroute: string[] = []
 ): { airports: ResolvedAirport[]; errors: string[] } {
   const errors: string[] = [];
   const out: ResolvedAirport[] = [];
+  const seen = new Set<string>();
 
   const add = (code: string, role: AirportRole) => {
     const a = resolveCode(code);
@@ -91,6 +93,8 @@ export function resolveLeg(
       errors.push(`Could not resolve airport code: ${code}`);
       return;
     }
+    if (seen.has(a.icao)) return;
+    seen.add(a.icao);
     out.push({ ...a, input: code.trim().toUpperCase(), role });
   };
 
@@ -98,6 +102,9 @@ export function resolveLeg(
   add(destination, "destination");
   for (const alt of alternates) {
     if (alt && alt.trim()) add(alt, "alternate");
+  }
+  for (const e of enroute) {
+    if (e && e.trim()) add(e, "enroute");
   }
 
   return { airports: out, errors };

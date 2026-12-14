@@ -13,6 +13,8 @@ ISO_OK = {"CA", "US", "MX"} | CARIBBEAN
 TYPES = {"large_airport", "medium_airport", "small_airport", "seaplane_base"}
 IATA_OVERRIDES = {"PBI": "KPBI"}
 ICAO_ALIASES = {"KDJT": "KPBI"}
+# Outside the region list but flown to (roster stations): Costa Rica SJO / LIR.
+EXTRA_IDENTS = {"MROC", "MRLB"}
 
 
 def main():
@@ -23,7 +25,7 @@ def main():
     with open(dest, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
             iso = (row.get("iso_country") or "").upper()
-            if iso not in ISO_OK:
+            if iso not in ISO_OK and (row.get("ident") or "").upper().strip() not in EXTRA_IDENTS:
                 continue
             typ = row.get("type") or ""
             if typ not in TYPES:

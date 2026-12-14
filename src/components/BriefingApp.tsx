@@ -34,6 +34,8 @@ function legValues(leg: RosterLeg): RunValues {
 }
 
 const CACHE_KEY = "pilot-briefing.last.v1";
+/** Opaque marker for a briefing history entry (no roster data in the URL). */
+const BRIEF_MARK = "briefing";
 
 type CachedBriefing = { values: RunValues; data: BriefingResponse; savedAt: string };
 
@@ -63,11 +65,77 @@ export function BriefingApp() {
   const [now, setNow] = useState(() => Date.now());
   const [pull, setPull] = useState(0);
   const pullStart = useRef<number | null>(null);
+  // Back navigation (browser/phone back) between the briefing and the itinerary/setup page.
+  // History entries carry only an opaque marker; no roster data ever goes in the URL.
+  const pageRef = useRef<"form" | "results">("form");
+  const itineraryScroll = useRef(0);
+  const pushedBrief = useRef(false);
+  const lastScrollPos = useRef(0);
 
   useEffect(() => {
     setTermsOk(termsAccepted());
     setRosterState(loadRoster());
   }, []);
+
+  useEffect(() => {
+    pageRef.current = page;
+  }, [page]);
+
+  // Remember the itinerary scroll position while that page is showing.
+  useEffect(() => {
+    const onScroll = () => {
+      if (pageRef.current === "form") lastScrollPos.current = window.scrollY;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const st = e.state as { pb?: string } | null;
+      if (pageRef.current === "results" && st?.pb !== BRIEF_MARK) {
+        // Back from a briefing: return to the itinerary / setup page, roster kept.
+        pushedBrief.current = false;
+        showItinerary();
+      } else if (pageRef.current === "form" && st?.pb === BRIEF_MARK) {
+        setPage("results");
+        window.scrollTo({ top: 0 });
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function showItinerary() {
+    setPage("form");
+    const y = itineraryScroll.current;
+    window.setTimeout(() => window.scrollTo({ top: y }), 0);
+  }
+
+  /** Saved briefing shown on load: put an itinerary entry underneath so back returns there. */
+  function restoreBriefHash() {
+    try {
+      if ((window.history.state as { pb?: string } | null)?.pb === BRIEF_MARK) {
+        pushedBrief.current = true; // reloaded on a briefing entry we pushed earlier
+        return;
+      }
+      window.history.replaceState({ ...((window.history.state as object) || {}), pb: "itinerary" }, "");
+      window.history.pushState({ ...((window.history.state as object) || {}), pb: BRIEF_MARK }, "");
+      pushedBrief.current = true;
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Back button on the briefing page: use history when we pushed it, so forward still works. */
+  function backFromBriefing() {
+    if (pushedBrief.current && (window.history.state as { pb?: string } | null)?.pb === BRIEF_MARK) {
+      window.history.back();
+      return;
+    }
+    showItinerary();
+  }
 
   const setRoster = useCallback((r: StoredRoster) => {
     setRosterState(r);
@@ -131,6 +199,7 @@ export function BriefingApp() {
       setEnrouteMinutes(c.data.enrouteMinutes);
       setFromCache(true);
       setPage("results");
+      restoreBriefHash();
     } catch {
       /* ignore bad cache */
     }
@@ -170,7 +239,16 @@ export function BriefingApp() {
         if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
         onResult(values, json as BriefingResponse);
       }
-      if (!opts.refresh) window.scrollTo({ top: 0 });
+      if (!opts.refresh && pageRef.current === "form") {
+        itineraryScroll.current = lastScrollPos.current;
+        try {
+          window.history.pushState({ ...((window.history.state as object) || {}), pb: BRIEF_MARK }, "");
+          pushedBrief.current = true;
+        } catch {
+          /* ignore */
+        }
+        window.scrollTo({ top: 0 });
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Request failed";
       setError(opts.refresh ? `Refresh failed (${msg}) · showing the saved briefing` : msg);
@@ -276,7 +354,17 @@ export function BriefingApp() {
           {data && !loading && (
             <button
               type="button"
-              onClick={() => setPage("results")}
+              onClick={() => {
+                itineraryScroll.current = window.scrollY;
+                try {
+                  window.history.pushState({ ...((window.history.state as object) || {}), pb: BRIEF_MARK }, "");
+                  pushedBrief.current = true;
+                } catch {
+                  /* ignore */
+                }
+                setPage("results");
+                window.scrollTo({ top: 0 });
+              }}
               className="mb-4 w-full rounded-xl px-4 py-3 text-sm font-semibold text-cyan-300 ring-1 ring-cyan-800/80"
             >
               Back to last briefing{data.label ? ` · ${data.label}` : ""}
@@ -300,13 +388,12 @@ export function BriefingApp() {
             <div className="mb-3 flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => {
-                  setPage("form");
-                  window.scrollTo({ top: 0 });
-                }}
-                className="shrink-0 rounded-xl bg-gradient-to-r from-cyan-500 to-teal-400 px-4 py-2.5 text-sm font-bold text-slate-950"
+                onClick={backFromBriefing}
+                data-testid="back-button"
+                aria-label={roster.source ? "Back to itinerary" : "Back to setup"}
+                className="shrink-0 rounded-xl bg-gradient-to-r from-cyan-500 to-teal-400 px-3 py-2.5 text-sm font-bold text-slate-950"
               >
-                New Briefing
+                ← {roster.source ? "Itinerary" : "Setup"}
               </button>
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-white">

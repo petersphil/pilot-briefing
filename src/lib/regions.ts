@@ -1,6 +1,7 @@
 /**
  * Briefing regions. CYWG and CYQT sit on the boundary and belong to both.
- * US / Mexico regions list large hubs by ICAO (K… / MM…); airports may repeat across regions
+ * US / Mexico+Caribbean regions list large hubs by ICAO; MEX+CARIB adds Flair Airlines Caribbean
+ * destinations (MD…, MK…) and their likely alternates. Airports may repeat across regions
  * and the selection is de-duplicated.
  */
 export type RegionKey = "west" | "east" | "nwus" | "neus" | "swus" | "seus" | "mex";
@@ -54,9 +55,16 @@ export const REGIONS: Region[] = [
   },
   {
     key: "mex",
-    label: "MEX",
-    short: "MEX",
-    airports: ["MMMX", "MMUN", "MMGL", "MMMY", "MMPR", "MMSD", "MMTJ", "MMMD"],
+    label: "MEX+CARIB",
+    short: "MEX+CARIB",
+    airports: [
+      // Mexico
+      "MMMX", "MMUN", "MMGL", "MMMY", "MMPR", "MMSD", "MMTJ", "MMMD", "MMLO", "MMCZ",
+      // Dominican Republic: Punta Cana (alt MDLR, MDSD), Puerto Plata (alt MDST, MDSD)
+      "MDPC", "MDLR", "MDSD", "MDPP", "MDST",
+      // Jamaica: Kingston, Montego Bay (each other's alternate), Grand Cayman as alternate
+      "MKJP", "MKJS", "MWCR",
+    ],
   },
 ];
 

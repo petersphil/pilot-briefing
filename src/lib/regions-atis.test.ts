@@ -15,7 +15,14 @@ test("every region airport resolves with a real country and coordinates", () => 
     }
   }
   const mex = resolveList(REGIONS.find((r) => r.key === "mex")!.airports).airports;
-  assert.ok(mex.every((a) => a.country === "MX"));
+  assert.deepEqual(
+    REGIONS.find((r) => r.key === "mex")!.airports,
+    ["MMMX", "MMUN", "MMGL", "MMMY", "MMPR", "MMSD", "MMTJ", "MMMD", "MMLO", "MMCZ",
+     "MDPC", "MDLR", "MDSD", "MDPP", "MDST", "MKJP", "MKJS", "MWCR"]
+  );
+  assert.equal(REGIONS.find((r) => r.key === "mex")!.short, "MEX+CARIB");
+  for (const c of ["MMSD", "MMLO", "MMMD", "MMCZ"]) assert.ok(mex.some((a) => a.icao === c), c);
+  assert.ok(mex.every((a) => ["MX", "DO", "JM", "KY"].includes(a.country)));
   assert.ok(REGION_KEYS.includes("nwus") && REGION_KEYS.includes("seus"));
 });
 
@@ -24,10 +31,12 @@ test("region selection de-duplicates shared hubs", () => {
   assert.equal(new Set(list).size, list.length);
 });
 
-test("AeroView: only Canadian airports Aeroview covers; none for MX", () => {
+test("AeroView: only Canadian airports Aeroview covers; none for MX or Caribbean", () => {
   assert.equal(atisLinkForAirport({ icao: "CYEG", country: "CA" })?.label, "AeroView");
   assert.equal(atisLinkForAirport({ icao: "CYXC", country: "CA" }), null);
   assert.equal(atisLinkForAirport({ icao: "CYOJ", country: "CA" }), null);
   assert.equal(atisLinkForAirport({ icao: "MMMX", country: "MX" }), null);
+  assert.equal(atisLinkForAirport({ icao: "MDPC", country: "DO" }), null);
+  assert.equal(atisLinkForAirport({ icao: "MKJS", country: "JM" }), null);
   assert.equal(atisLinkForAirport({ icao: "KSEA", country: "US" })?.label, "ATIS");
 });

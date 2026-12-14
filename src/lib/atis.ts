@@ -37,6 +37,9 @@ export const AEROVIEW_SITES: ReadonlySet<string> = new Set([
  * US / others → atis.info digital ATIS (common FAA D-ATIS transcript host;
  * FAA has no stable public per-airport ATIS HTML page).
  */
+/** Caribbean countries in the MEX+CARIB region (no ATIS button). */
+const NO_ATIS_COUNTRIES: ReadonlySet<string> = new Set(["DO", "JM", "KY"]);
+
 export function atisLinkForAirport(airport: Pick<Airport, "icao" | "country">): AtisLink | null {
   const icao = airport.icao?.trim().toUpperCase();
   if (!icao || icao.length < 3) return null;
@@ -56,8 +59,9 @@ export function atisLinkForAirport(airport: Pick<Airport, "icao" | "country">): 
     };
   }
 
-  // Mexico: no public digital ATIS page
-  if (country === "MX") return null;
+  // Mexico and Caribbean (MEX+CARIB region): no public digital ATIS page
+  if (country === "MX" || NO_ATIS_COUNTRIES.has(country)) return null;
+  if ((!country || country === "UNK") && /^(MM|MD|MK|MW)/.test(icao)) return null;
 
   // US and Caribbean / other: digital ATIS transcript
   return {

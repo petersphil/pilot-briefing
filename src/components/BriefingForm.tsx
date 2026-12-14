@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   REGIONS,
+  REGION_KEYS,
   airportsForSelection,
   parseAirportList,
   selectionLabel,
@@ -80,7 +81,7 @@ export function BriefingForm({
   useEffect(() => {
     const s = loadSaved();
     if (!s) return;
-    if (Array.isArray(s.regions)) setRegions(s.regions);
+    if (Array.isArray(s.regions)) setRegions(s.regions.filter((k) => REGION_KEYS.includes(k)));
     if (typeof s.custom === "string") setCustom(s.custom);
     if (DEP_OFFSETS.includes(s.depOffset)) setDepOffset(s.depOffset);
     if (DURATIONS.includes(s.duration)) setDuration(s.duration);
@@ -132,7 +133,7 @@ export function BriefingForm({
       <div>
         <span className={caption}>Region</span>
         <div className="grid grid-cols-2 gap-3">
-          {REGIONS.map((r) => {
+          {REGIONS.map((r, i) => {
             const on = regions.includes(r.key);
             return (
               <button
@@ -141,6 +142,8 @@ export function BriefingForm({
                 aria-pressed={on}
                 onClick={() => toggleRegion(r.key)}
                 className={`rounded-xl px-3 py-4 text-base font-bold ring-1 transition ${
+                  i === REGIONS.length - 1 && REGIONS.length % 2 === 1 ? "col-span-2" : ""
+                } ${
                   on
                     ? "bg-cyan-500 text-slate-950 ring-cyan-300"
                     : "bg-slate-800 text-slate-200 ring-slate-700"
@@ -171,7 +174,7 @@ export function BriefingForm({
           inputMode="text"
         />
         <span className="mt-1 block text-[11px] text-slate-500">
-          Added to any region you picked. Turn both regions off to brief only these.
+          Added to any region you picked. Turn all regions off to brief only these.
         </span>
       </label>
 

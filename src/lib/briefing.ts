@@ -1,10 +1,10 @@
 import { resolveLeg, resolveList, sortWestToEast } from "./airports";
 import { categoryFromMetar } from "./flightCategory";
-import { groupNotams, fetchNotams, type NotamFetchOptions } from "./notams";
+import { groupNotams, fetchNotams, isCanadianAirport, type NotamFetchOptions } from "./notams";
 import { fetchFirBriefings, orderFirSections, withoutFirLevel } from "./fir-notams";
 import { buildTafSnapshots, horizonTimes } from "./taf";
 import { ensureTafFcsts } from "./taf-parse";
-import type { BriefingRequest, BriefingResponse, AirportBriefing } from "./types";
+import type { BriefingRequest, BriefingResponse, AirportBriefing, FirBriefing } from "./types";
 import { COVERAGE_NOTE, fetchMetars, fetchTafs } from "./weather";
 
 export type BriefingOptions = NotamFetchOptions;
@@ -51,7 +51,8 @@ export async function buildBriefing(
     }),
     fetchNotams(icaos, options),
     // All Canadian FIRs, in parallel; partial results if one fails.
-    fetchFirBriefings(resolved).catch((e: Error) => {
+    // Skipped when no Canadian airport is briefed (US / Mexico regions): FIRs are Canada-only.
+    (resolved.some((a) => isCanadianAirport(a.icao)) ? fetchFirBriefings(resolved) : Promise.resolve([] as FirBriefing[])).catch((e: Error) => {
       warnings.push(`FIR NOTAM fetch failed: ${e.message}`);
       return [];
     }),

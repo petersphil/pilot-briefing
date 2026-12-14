@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild data/airports.json from OurAirports CSV (CA / US / Caribbean)."""
+"""Rebuild data/airports.json from OurAirports CSV (CA / US / MX / Caribbean)."""
 import csv, json, os, sys, urllib.request
 
 SRC = "https://davidmegginson.github.io/ourairports-data/airports.csv"
@@ -9,7 +9,7 @@ CARIBBEAN = {
     "AI","AG","AW","BS","BB","BQ","CU","CW","DM","DO","GD","GP","HT","JM",
     "MQ","MS","PR","BL","KN","LC","MF","VC","SX","TT","TC","VG","VI","KY","BM",
 }
-ISO_OK = {"CA", "US"} | CARIBBEAN
+ISO_OK = {"CA", "US", "MX"} | CARIBBEAN
 TYPES = {"large_airport", "medium_airport", "small_airport", "seaplane_base"}
 IATA_OVERRIDES = {"PBI": "KPBI"}
 ICAO_ALIASES = {"KDJT": "KPBI"}
@@ -67,7 +67,7 @@ def main():
         if icao in by:
             by[icao]["iata"] = iata
 
-    # Filter size: large/medium + IATA + all CA small + Caribbean small/seaplane
+    # Filter size: large/medium + IATA + all CA small + Caribbean small/seaplane (MX: large/medium + IATA only)
     kept = []
     for a in by.values():
         if a["type"] in ("large_airport", "medium_airport"):
@@ -76,7 +76,7 @@ def main():
             kept.append(a)
         elif a["country"] == "CA" and a["type"] == "small_airport":
             kept.append(a)
-        elif a["country"] not in ("CA", "US") and a["type"] in ("small_airport", "seaplane_base"):
+        elif a["country"] not in ("CA", "US", "MX") and a["type"] in ("small_airport", "seaplane_base"):
             kept.append(a)
     kept.sort(key=lambda x: x["icao"])
     iata_map = {a["iata"]: a["icao"] for a in kept if a.get("iata")}
@@ -90,7 +90,7 @@ def main():
         "meta": {
             "source": "OurAirports",
             "url": SRC,
-            "coverage": "Canada, USA, Caribbean",
+            "coverage": "Canada, USA, Mexico, Caribbean",
             "count": len(kept),
         },
     }

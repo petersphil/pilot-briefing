@@ -63,6 +63,14 @@ export function AtisSheet({ link, onClose }: Props) {
           <p className="truncate text-sm font-semibold text-white">{link.title}</p>
           <p className="truncate font-mono text-[10px] text-slate-500">{link.url}</p>
         </div>
+        <a
+          href={link.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="shrink-0 rounded-md bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-cyan-300 ring-1 ring-slate-700 active:bg-slate-700"
+        >
+          Open in new tab ↗
+        </a>
       </header>
 
       <div className="relative min-h-0 flex-1 bg-slate-900">

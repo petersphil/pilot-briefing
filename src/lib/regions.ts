@@ -1,7 +1,9 @@
 /**
  * Briefing regions. CYWG and CYQT sit on the boundary and belong to both.
+ * US / Mexico regions list large hubs by ICAO (K… / MM…); airports may repeat across regions
+ * and the selection is de-duplicated.
  */
-export type RegionKey = "west" | "east";
+export type RegionKey = "west" | "east" | "nwus" | "neus" | "swus" | "seus" | "mex";
 
 export interface Region {
   key: RegionKey;
@@ -26,7 +28,39 @@ export const REGIONS: Region[] = [
     short: "East CA",
     airports: ["CYWG", "CYQT", "CYAM", "CYSB", "CYYZ", "CYHM", "CYOW", "CYUL", "CYYT"],
   },
+  {
+    key: "nwus",
+    label: "NW US",
+    short: "NW US",
+    airports: ["KSEA", "KPDX", "KGEG", "KBOI", "KBZN", "KSLC", "KDEN", "KMSP"],
+  },
+  {
+    key: "neus",
+    label: "NE US",
+    short: "NE US",
+    airports: ["KBOS", "KJFK", "KLGA", "KEWR", "KPHL", "KIAD", "KBWI", "KPIT", "KDTW", "KORD"],
+  },
+  {
+    key: "swus",
+    label: "SW US",
+    short: "SW US",
+    airports: ["KSFO", "KLAX", "KSAN", "KLAS", "KPHX", "KABQ", "KSMF", "KSJC"],
+  },
+  {
+    key: "seus",
+    label: "SE US",
+    short: "SE US",
+    airports: ["KATL", "KMIA", "KMCO", "KDFW", "KIAH", "KCLT", "KTPA", "KFLL", "KMSY", "KBNA"],
+  },
+  {
+    key: "mex",
+    label: "MEX",
+    short: "MEX",
+    airports: ["MMMX", "MMUN", "MMGL", "MMMY", "MMPR", "MMSD", "MMTJ", "MMMD"],
+  },
 ];
+
+export const REGION_KEYS: RegionKey[] = REGIONS.map((r) => r.key);
 
 export function parseAirportList(text: string): string[] {
   return text

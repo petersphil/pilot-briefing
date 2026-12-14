@@ -421,8 +421,15 @@ export async function fetchNotams(
   );
 
   if (noSource.length) {
-    const list = noSource.sort().join(", ");
-    warnings.push(`No NOTAM source for ${list}: the FAA feed has none stored yet.`);
+    const isMx = (c: string) => lookupIcao(c)?.country === "MX" || /^MM/.test(c);
+    const mx = noSource.filter(isMx).sort();
+    const rest = noSource.filter((c) => !isMx(c)).sort();
+    if (rest.length) {
+      warnings.push(`No NOTAM source for ${rest.join(", ")}: the FAA feed has none stored yet.`);
+    }
+    if (mx.length) {
+      warnings.push(`No NOTAM source for ${mx.join(", ")}: Mexican NOTAMs are not available in this app.`);
+    }
   }
 
   if (useSamples && sourcesUsed.has("sample") && !warnings.some((w) => w.includes("SAMPLE"))) {

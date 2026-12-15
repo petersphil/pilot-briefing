@@ -295,7 +295,7 @@ export function RosterPanel({
             <button
               type="button"
               onClick={() => {
-                if (window.confirm("Delete the roster link, employee number and all legs from this device?")) {
+                if (window.confirm("Delete the roster link, employee number, all legs and your custom alternate / en-route airports from this device?")) {
                   onForget();
                   setNotice([]);
                   setSetupOpen(true);

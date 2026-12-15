@@ -13,13 +13,25 @@ import { acceptTerms, termsAccepted } from "@/lib/terms";
 import { EMPTY_ROSTER, fetchRosterIcs, forgetRoster, legsFromIcs, loadRoster, saveRoster, type StoredRoster } from "@/lib/roster-store";
 import { nextLeg, type RosterLeg } from "@/lib/roster-ics";
 import { legAirports } from "@/lib/roster-brief";
+import {
+  clearCustom, customizedLegAirports, legKeyOf, loadCustom, pairKeyOf, saveCustom,
+  type CustomStore, type LegCustomRef, emptyStore,
+} from "@/lib/roster-custom";
+import { LegAirportsEditor } from "./LegAirportsEditor";
 
 /** Region form values, or a roster leg (departure/destination/alternates/enroute, airports empty). */
-type RunValues = BriefingFormValues & Partial<Pick<BriefingRequest, "departure" | "destination" | "alternates" | "enroute">>;
+type RunValues = BriefingFormValues &
+  Partial<Pick<BriefingRequest, "departure" | "destination" | "alternates" | "enroute">> & {
+    /** Roster leg only: lets the briefing page edit the leg's airports. Airport codes and a flight/date key; no crew data. */
+    custom?: LegCustomRef;
+  };
 
 /** Briefing request for one roster leg. Only airport codes and times; never crew data. */
-function legValues(leg: RosterLeg): RunValues {
-  const a = legAirports(leg);
+function legValues(leg: RosterLeg, store: CustomStore): RunValues {
+  const auto = legAirports(leg);
+  const legKey = legKeyOf(leg);
+  const pairKey = pairKeyOf(leg);
+  const a = customizedLegAirports(auto, store, legKey, pairKey);
   const mins = Math.max(30, Math.round((Date.parse(leg.arrUtc) - Date.parse(leg.depUtc)) / 60000));
   return {
     airports: [],
@@ -30,6 +42,7 @@ function legValues(leg: RosterLeg): RunValues {
     destination: a.destination,
     alternates: a.alternates,
     enroute: a.enroute,
+    custom: { legKey, pairKey, autoAlternates: auto.alternates, autoEnroute: auto.enroute, departure: auto.departure, destination: auto.destination },
   };
 }
 
@@ -61,6 +74,10 @@ export function BriefingApp() {
   const [rosterRefreshing, setRosterRefreshing] = useState(false);
   const [rosterError, setRosterError] = useState<string | null>(null);
   const rosterAutoFetched = useRef(false);
+  // Custom alternates / en-route airports per roster leg or city pair (browser localStorage only).
+  const [customStore, setCustomStoreState] = useState<CustomStore>(() => emptyStore());
+  const customRef = useRef<CustomStore>(customStore);
+  const runSeq = useRef(0);
   const [fromCache, setFromCache] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [pull, setPull] = useState(0);
@@ -75,6 +92,9 @@ export function BriefingApp() {
   useEffect(() => {
     setTermsOk(termsAccepted());
     setRosterState(loadRoster());
+    const cs = loadCustom();
+    customRef.current = cs;
+    setCustomStoreState(cs);
   }, []);
 
   useEffect(() => {
@@ -175,6 +195,10 @@ export function BriefingApp() {
 
   function doForgetRoster() {
     forgetRoster();
+    // Custom airports are tied to the roster's legs and city pairs: forget them together.
+    clearCustom();
+    customRef.current = emptyStore();
+    setCustomStoreState(emptyStore());
     setRosterState({ ...EMPTY_ROSTER });
     setRosterError(null);
     // The saved last briefing of a roster leg carries its route and times: drop it too.
@@ -221,6 +245,7 @@ export function BriefingApp() {
       setTermsOk(false);
       return;
     }
+    const seq = ++runSeq.current;
     setLoading(true);
     setError(null);
     setDepartureUtc(values.departureUtc);
@@ -228,15 +253,18 @@ export function BriefingApp() {
     try {
       if (clientMode) {
         const result = await buildBriefing(values);
+        if (seq !== runSeq.current) return; // a newer edit/run superseded this one
         onResult(values, result);
       } else {
         const res = await fetch("/api/briefing", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(values),
+          // The custom-airport key stays in this browser: only airport codes and times go to the API.
+          body: JSON.stringify({ ...values, custom: undefined }),
         });
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+        if (seq !== runSeq.current) return;
         onResult(values, json as BriefingResponse);
       }
       if (!opts.refresh && pageRef.current === "form") {
@@ -250,10 +278,11 @@ export function BriefingApp() {
         window.scrollTo({ top: 0 });
       }
     } catch (e) {
+      if (seq !== runSeq.current) return;
       const msg = e instanceof Error ? e.message : "Request failed";
       setError(opts.refresh ? `Refresh failed (${msg}) · showing the saved briefing` : msg);
     } finally {
-      setLoading(false);
+      if (seq === runSeq.current) setLoading(false);
     }
   }
 
@@ -269,6 +298,18 @@ export function BriefingApp() {
     } catch {
       /* storage full: skip cache */
     }
+  }
+
+  /** Airports edited on the briefing page: save (this device only) and re-brief right away. */
+  function changeCustom(next: CustomStore) {
+    customRef.current = next;
+    setCustomStoreState(next);
+    saveCustom(next);
+    const c = lastValues?.custom;
+    if (!lastValues || !c) return;
+    const auto = { departure: c.departure, destination: c.destination, alternates: c.autoAlternates, enroute: c.autoEnroute, distanceNm: null };
+    const m = customizedLegAirports(auto, next, c.legKey, c.pairKey);
+    run({ ...lastValues, alternates: m.alternates, enroute: m.enroute }, { refresh: true });
   }
 
   function refresh() {
@@ -332,7 +373,7 @@ export function BriefingApp() {
           <RosterPanel
             roster={roster}
             onChange={setRoster}
-            onBrief={(leg) => run(legValues(leg))}
+            onBrief={(leg) => run(legValues(leg, customRef.current))}
             onForget={doForgetRoster}
             refreshing={rosterRefreshing}
             refreshError={rosterError}
@@ -425,7 +466,7 @@ export function BriefingApp() {
             {(() => {
               const nl = nextLeg(roster.legs);
               if (!nl) return null;
-              const v = legValues(nl);
+              const v = legValues(nl, customStore);
               if (data.label === v.label) return null;
               return (
                 <button
@@ -439,6 +480,9 @@ export function BriefingApp() {
                 </button>
               );
             })()}
+            {lastValues?.custom && (
+              <LegAirportsEditor customRef={lastValues.custom} store={customStore} onStoreChange={changeCustom} busy={loading} />
+            )}
             <BriefingResults data={data} />
           </>
         )}

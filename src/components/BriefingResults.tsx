@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type TouchEvent } from "react";
+import { Fragment, useEffect, useState, type TouchEvent } from "react";
 import { CategoryBadge } from "./CategoryBadge";
 import { TafRawDisplay } from "./TafRawDisplay";
 import { MetarRawDisplay } from "./MetarRawDisplay";
@@ -70,6 +70,28 @@ function formatUtc(iso: string) {
   } catch {
     return iso;
   }
+}
+
+const SECTION_LABELS: Record<string, string> = {
+  departure: "Departure",
+  enroute: "En route",
+  destination: "Destination",
+  alternate: "Alternates",
+};
+
+/** Small heading before the first card of each group in a route-ordered (roster leg) briefing. */
+function SectionLabel({ airports, index }: { airports: AirportBriefing[]; index: number }) {
+  const isLeg = airports.some((b) => b.airport.role === "departure") && airports.some((b) => b.airport.role === "destination");
+  if (!isLeg) return null;
+  const role = airports[index].airport.role;
+  if (index > 0 && airports[index - 1].airport.role === role) return null;
+  const label = SECTION_LABELS[role];
+  if (!label) return null;
+  return (
+    <p data-testid="section-label" className="-mb-1 px-1 pt-1 text-[10px] font-bold uppercase tracking-widest text-slate-500">
+      {label}
+    </p>
+  );
 }
 
 type Jump = { tab: TabKey; onJump: (k: TabKey, icao: string) => void };
@@ -151,9 +173,11 @@ function MetarCards({
 } & CardNav) {
   return (
     <div className="space-y-3">
-      {airports.map((b) => {
+      {airports.map((b, idx) => {
         const atis = atisFor(b);
         return (
+          <Fragment key={b.airport.icao}>
+          <SectionLabel airports={airports} index={idx} />
           <article
             key={b.airport.icao}
             id={cardId("metars", b.airport.icao)}
@@ -173,10 +197,11 @@ function MetarCards({
             )}
             {b.metar?.reportTime && (
               <p className="mt-2 text-[10px] text-slate-500">
-                Report {formatUtc(b.metar.reportTime)} · sorted W→E
+                Report {formatUtc(b.metar.reportTime)} · {airports.some((x) => x.airport.role === "departure") ? "route order" : "sorted W→E"}
               </p>
             )}
           </article>
+        </Fragment>
         );
       })}
     </div>
@@ -201,10 +226,12 @@ function TafCards({
       <p className="text-xs text-slate-400">
         Badge = worst category in flight window (dep → enroute + 2h). Bold clauses in that window.
       </p>
-      {airports.map((b) => {
+      {airports.map((b, idx) => {
         const cat = worstCategoryInFlightWindow(b.taf, dep, enrouteMinutes);
         const depSnap = b.tafSnapshots?.dep;
         return (
+          <Fragment key={b.airport.icao}>
+          <SectionLabel airports={airports} index={idx} />
           <article
             key={b.airport.icao}
             id={cardId("tafs", b.airport.icao)}
@@ -235,6 +262,7 @@ function TafCards({
               <p className="mt-3 text-sm text-slate-500">No TAF available</p>
             )}
           </article>
+        </Fragment>
         );
       })}
     </div>
@@ -466,7 +494,7 @@ function NotamCards({
           inside each heading. Unusual words are red.
         </p>
       )}
-      {airports.map((b) => {
+      {airports.map((b, idx) => {
         const hidden: NotamItem[] = [];
         const groups = NOTAM_GROUP_ORDER.map((g) => {
           const list = b.notamsByGroup[g] || [];
@@ -480,6 +508,8 @@ function NotamCards({
         const open = !!showAll[icao];
         const all = allNotamsOf(b);
         return (
+          <Fragment key={b.airport.icao}>
+          <SectionLabel airports={airports} index={idx} />
           <article
             key={b.airport.icao}
             id={cardId("notams", b.airport.icao)}
@@ -598,6 +628,7 @@ function NotamCards({
               </button>
             )}
           </article>
+        </Fragment>
         );
       })}
     </div>

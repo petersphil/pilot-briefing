@@ -1,4 +1,5 @@
 import { resolveLeg, resolveList, sortWestToEast } from "./airports";
+import { isRouteLeg, sortByRoute } from "./route-order";
 import { categoryFromMetar } from "./flightCategory";
 import { groupNotams, fetchNotams, isCanadianAirport, type NotamFetchOptions } from "./notams";
 import { fetchFirBriefings, orderFirSections, withoutFirLevel } from "./fir-notams";
@@ -62,7 +63,8 @@ export async function buildBriefing(
   const failedFirs = firRaw.filter((f) => f.error).map((f) => `${f.fir} (${f.error})`);
   if (failedFirs.length) warnings.push(`FIR NOTAMs unavailable: ${failedFirs.join(", ")}`);
 
-  const sorted = sortWestToEast(resolved);
+  // Roster/route legs follow the route (dep, en-route, dest, alternates); region lists stay west→east.
+  const sorted = isRouteLeg(resolved) ? sortByRoute(resolved) : sortWestToEast(resolved);
   const briefings: AirportBriefing[] = sorted.map((airport) => {
     const metar = metars.get(airport.icao) || null;
     const tafRaw = tafs.get(airport.icao) || null;

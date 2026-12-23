@@ -1,6 +1,6 @@
 import { lookupIcao } from "./airports";
 import { SERVER_KEY_SENTINEL, isNativeApp, nativeAwareFetch, proxyBase } from "./http";
-import { faaStoreHealthWarning, fetchFaaNotams, type FaaNotamResponse } from "./faa-notams";
+import { faaStoreAuthoritative, faaStoreHealthWarning, fetchFaaNotams, type FaaNotamResponse } from "./faa-notams";
 import { isDepApch } from "./dep-apch";
 import type { NotamGroup, NotamItem } from "./types";
 
@@ -380,6 +380,10 @@ export async function fetchNotams(
 
   // Non-Canadian airports the FAA store has nothing for and no SkyLink backup covers.
   const noSource: string[] = [];
+  // Airports the healthy FAA store (full baseline) covers but that have no active NOTAMs.
+  const noActive: string[] = [];
+  const faaHealthy = faaStoreAuthoritative(faa);
+  const markEmpty = (icao: string) => (faaHealthy ? noActive : noSource).push(icao);
 
   await Promise.all(
     unique.map(async (icao) => {
@@ -414,11 +418,11 @@ export async function fetchNotams(
         }
 
         items.set(icao, []);
-        noSource.push(icao);
+        markEmpty(icao);
       } catch (e) {
         if (e instanceof NoNotamSourceError) {
           items.set(icao, []);
-          noSource.push(icao);
+          markEmpty(icao);
           return;
         }
         warnings.push(`NOTAM fetch failed for ${icao}: ${(e as Error).message}`);
@@ -431,6 +435,10 @@ export async function fetchNotams(
       }
     })
   );
+
+  if (noActive.length) {
+    warnings.push(`No active NOTAMs for ${noActive.slice().sort().join(", ")}.`);
+  }
 
   if (noSource.length) {
     const isMx = (c: string) => lookupIcao(c)?.country === "MX" || /^MM/.test(c);

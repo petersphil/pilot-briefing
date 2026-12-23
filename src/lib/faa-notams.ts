@@ -55,6 +55,18 @@ export function faaStoreIsLive(r: FaaNotamResponse | null): boolean {
  * Store freshness from status.json (written by the feed on the server).
  * Returns a warning when the feed is disconnected or has not updated for a while, else null.
  */
+/**
+ * True when the FAA store answered, has a full Initial Load baseline (NMS-API), is connected
+ * and is fresh. Then an airport with 0 stored NOTAMs really has no active NOTAMs, rather than
+ * having no NOTAM source.
+ */
+export function faaStoreAuthoritative(r: FaaNotamResponse | null, now = Date.now()): boolean {
+  if (!r?.status) return false;
+  if (!r.status.baseline || !Number.isFinite(Date.parse(r.status.baseline))) return false;
+  if (r.status.connected === false) return false;
+  return faaStoreHealthWarning(r, now) === null;
+}
+
 export const FAA_STORE_STALE_MS = 30 * 60_000;
 
 export function faaStoreHealthWarning(r: FaaNotamResponse | null, now = Date.now()): string | null {

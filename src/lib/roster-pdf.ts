@@ -122,17 +122,98 @@ export function parsePdfCrew(text: string): RosterCrew[] {
   return out;
 }
 
-const LEG_HEAD = /^([A-Z][A-Z0-9]\d{2,5})\s+(.*)$/;
+const LEG_HEAD = /^([A-Z][A-Z0-9]\d{2,5}|FLY[A-Z]{2,3})\s+(.*)$/;
 const NONFLIGHT = new RegExp("^[A-Z]{2,6}\\s+(?:\\d{1,2}\\s+" + WD + "\\s+)?(?:[A-Z]{3}\\s+)?[A-Z]{3}\\s+\\d{4}");
 const NONFLIGHT_DATE = new RegExp("^[A-Z]{2,6}\\s+(\\d{1,2})\\s+" + WD + "\\b");
+const NONFLIGHT_DESIG = new RegExp("^[A-Z]{2,6}\\s+(\\d{1,2})\\s+" + WD + "\\s+[A-Z]{1,3}(?:,[A-Z]{1,3})*\\s+[A-Z]{3}\\s+[A-Z]{3}\\s+\\d{4}");
 const CREW_OK = /^(?:\(|[A-Z]{2,4}\s*(?:\([A-Z0-9, ]+\))?\s*:|[A-Za-z][A-Za-z' .-]*,\s*[A-Za-z])/;
+
+const WD_UP = "(?:MON|TUE|WED|THU|FRI|SAT|SUN)";
+const MON_UP = "(?:" + MONTHS.join("|") + ")";
+/** "Date-first" RAIDO report (e.g. January 2027 export): date column "FRI 01JAN" leads the row. */
+const DF_DATE = new RegExp("^" + WD_UP + "\\s+\\d{2}" + MON_UP + "\\b");
+const DF_HEADER = /^Date\s+Des\.\s+Code\b/;
+/** Column order CI Dep STD Arr STA (times interleaved with the airports). */
+const DF_COLS = /\b\d{4}\s+[A-Z]{3}\s+\d{4}\s+[A-Z]{3}\s+\d{4}\b/;
+const DESIG_TOK = /^(?:[A-Z](?:,[A-Z])*|BKD|DHD|CIT)$/;
+const titleWd = (w: string) => w[0].toUpperCase() + w.slice(1, 3).toLowerCase();
+
+export function isDateFirstRoster(lines: string[]): boolean {
+  const ls = lines.map((l) => l.replace(/\s+/g, " ").trim());
+  if (ls.some((l) => DF_HEADER.test(l)) || ls.some((l) => DF_DATE.test(l) && DF_COLS.test(l))) return true;
+  // Stream order of the same report: "F8823 FRI 01JAN YEG YVR 0725 ..." (December rows read "F8636 01 Tue ...").
+  const st = new RegExp("^[A-Z][A-Z0-9]{1,7}\\s+" + WD_UP + "\\s+\\d{2}" + MON_UP + "\\b");
+  return ls.some((l) => st.test(l));
+}
+
+/**
+ * Rewrite "date-first" report lines (y-grouped or stream order) into the December row order that the
+ * row parser below understands:  CODE [DD Www] [desig] DEP ARR CI STD STA [CO] ...
+ *   y-grouped: "FRI 01JAN F8823 J 0725 YEG 0825 YVR 0920 73H CA ..."  /  "TUE 26JAN DHDFLYXX 1220 YEG ..."
+ *   stream:    "F8823 FRI 01JAN YEG YVR 0725 0825 0920 ..."           /  "FLYXX TUE 26JAN DHD YEG YYZ ..."
+ * Other lines (crew, aircraft type, headers) pass through unchanged.
+ */
+export function normalizeDateFirstLines(lines: string[]): string[] {
+  const out: string[] = [];
+  for (const raw of lines) {
+    let l = raw.replace(/\s+/g, " ").trim();
+    // Owner header "Last, First 1234 email BASE CA/737 FO/737" -> "1234 Last, First BASE CA/737 FO/737".
+    const own = /^([^\d,]+,\s*[^\d]+?)\s+(\d{3,7})\s+(?:\S+@\S+\s+)?([A-Z]{3})\s+((?:[A-Z]{2}\/\d{3}\s*)+)$/.exec(l);
+    if (own) {
+      out.push(own[2] + " " + own[1] + " " + own[3] + " " + own[4].trim());
+      continue;
+    }
+    // Stream order: CODE WD DDMMM ... (no interleaved columns)
+    const st = new RegExp("^(\\S+)\\s+(" + WD_UP + ")\\s+(\\d{2})(" + MON_UP + ")\\b\\s*(.*)$").exec(l);
+    if (st && !DF_COLS.test(l)) {
+      out.push([st[1], st[3], titleWd(st[2]), st[5]].filter(Boolean).join(" "));
+      continue;
+    }
+    // y-grouped order: [WD DDMMM] [Des.] CODE ... CI DEP STD ARR STA [CO] ...
+    let date = "";
+    const dm = new RegExp("^(" + WD_UP + ")\\s+(\\d{2})(" + MON_UP + ")\\b\\s*(.*)$").exec(l);
+    if (dm) {
+      date = dm[2] + " " + titleWd(dm[1]);
+      l = dm[4];
+    }
+    const cols = DF_COLS.exec(l);
+    if (!cols || (!dm && !/^[A-Z]/.test(l))) {
+      out.push(raw);
+      continue;
+    }
+    const before = l.slice(0, cols.index).trim().split(" ").filter(Boolean);
+    const toks: string[] = [];
+    for (const t of before) {
+      const g = /^(DHD|BKD)([A-Z]{2,8})$/.exec(t);
+      if (g) toks.push(g[1], g[2]);
+      else toks.push(t);
+    }
+    const m2 = /^(\d{4})\s+([A-Z]{3})\s+(\d{4})\s+([A-Z]{3})\s+(\d{4})(?:\s+(\d{4}))?/.exec(cols[0]);
+    if (!m2 || !toks.length) {
+      out.push(raw);
+      continue;
+    }
+    // Code column: the flight number / activity code; other tokens before CI are designators or flags.
+    let k = toks.findIndex((t) => /^[A-Z][A-Z0-9]?\d{2,5}$/.test(t) || /^FLY[A-Z]{2,3}$/.test(t));
+    if (k < 0) k = toks.findIndex((t) => !DESIG_TOK.test(t) && t !== "J");
+    if (k < 0) k = 0;
+    const code = toks[k];
+    // "J" is the STC/Req column flag of this report, not a pilot qualifier.
+    const desig = toks.filter((t, i) => i !== k && DESIG_TOK.test(t) && t !== "J");
+    const after = l.slice(cols.index + m2[0].length).trim();
+    const parts = [code, date, desig.join(" "), m2[2], m2[4], m2[1], m2[3], m2[5], m2[6] || "", after];
+    out.push(parts.filter(Boolean).join(" "));
+  }
+  return out;
+}
 
 export function parseRosterPdfLines(rawLines: string[]): ParsedPdfRoster {
   const res: ParsedPdfRoster = {
     legs: [], ownerEmpNo: null, ownerName: null, base: null, generatedLabel: null,
     periodStart: null, periodEnd: null, warnings: [], skippedRows: 0,
   };
-  const lines = rawLines.map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const rawNorm = isDateFirstRoster(rawLines) ? normalizeDateFirstLines(rawLines) : rawLines;
+  const lines = rawNorm.map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
   let start: { y: number; mo: number; d: number } | null = null;
   let end: { y: number; mo: number; d: number } | null = null;
 
@@ -217,7 +298,7 @@ export function parseRosterPdfLines(rawLines: string[]): ParsedPdfRoster {
       last.reg = l;
       continue;
     }
-    const nf = NONFLIGHT.test(l) && !LEG_HEAD.test(l);
+    const nf = (NONFLIGHT.test(l) || NONFLIGHT_DESIG.test(l)) && !LEG_HEAD.test(l);
     const head = LEG_HEAD.exec(l);
     if (nf || head) {
       flushCrew();
@@ -230,7 +311,7 @@ export function parseRosterPdfLines(rawLines: string[]): ParsedPdfRoster {
       flushCrew();
     }
     if (nf) {
-      const d = NONFLIGHT_DATE.exec(l);
+      const d = NONFLIGHT_DATE.exec(l) || NONFLIGHT_DESIG.exec(l);
       if (d) curDate = dateForDay(+d[1]) ?? curDate;
       continue;
     }

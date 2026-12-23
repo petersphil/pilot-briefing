@@ -71,6 +71,13 @@ export function RosterPanel({
   );
   const next = useMemo(() => nextLeg(roster.legs, now), [roster.legs, now]);
   const days = useMemo(() => groupDutyDays(upcoming), [upcoming]);
+  // Legs further out than 7 days (e.g. next month's roster loaded early) are listed too, so a loaded
+  // roster never looks empty or "not recognized".
+  const later = useMemo(
+    () => roster.legs.filter((l) => Date.parse(l.arrUtc) > now && Date.parse(l.depUtc) >= now + 7 * DAY_MS),
+    [roster.legs, now]
+  );
+  const laterDays = useMemo(() => groupDutyDays(later), [later]);
 
   async function connectUrl() {
     const u = urlDraft.trim();
@@ -313,11 +320,37 @@ export function RosterPanel({
         <NextLegCard leg={next} roster={roster} onBrief={onBrief} disabled={disabled || briefLoading} now={now} />
       )}
       {configured && !next && <p className="text-xs text-slate-500">No upcoming flight legs in this roster.</p>}
+      {configured && roster.legs.length > 0 && (
+        <p className="mt-2 text-[11px] text-slate-500" data-testid="roster-summary">
+          {roster.legs.length} flight leg{roster.legs.length === 1 ? "" : "s"} · {utcDay(roster.legs[0].depUtc)} –{" "}
+          {utcDay(roster.legs[roster.legs.length - 1].depUtc)}
+          {later.length > 0 && upcoming.length === 0 ? " · all later than 7 days from now" : ""}
+        </p>
+      )}
 
       {days.length > 0 && (
         <div className="mt-3 space-y-3" data-testid="roster-legs">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Next 7 days</p>
           {days.map((d) => (
+            <div key={d.key} className="rounded-xl ring-1 ring-slate-800">
+              <div className="flex items-center justify-between rounded-t-xl bg-slate-800/60 px-3 py-1.5 text-xs">
+                <span className="font-semibold text-slate-200">Duty {utcDay(d.legs[0].depUtc)}</span>
+                {d.checkInUtc && <span className="text-slate-400">Check-in {utcHm(d.checkInUtc)}</span>}
+              </div>
+              <ul className="divide-y divide-slate-800">
+                {d.legs.map((l) => (
+                  <LegRow key={l.id} leg={l} roster={roster} onBrief={onBrief} disabled={disabled || briefLoading} isNext={l.id === next?.id} />
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {laterDays.length > 0 && (
+        <div className="mt-3 space-y-3" data-testid="roster-legs-later">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Later in this roster</p>
+          {laterDays.map((d) => (
             <div key={d.key} className="rounded-xl ring-1 ring-slate-800">
               <div className="flex items-center justify-between rounded-t-xl bg-slate-800/60 px-3 py-1.5 text-xs">
                 <span className="font-semibold text-slate-200">Duty {utcDay(d.legs[0].depUtc)}</span>

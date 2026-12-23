@@ -146,3 +146,57 @@ test("itemsToLines groups by y and orders by x", () => {
   const lines = itemsToLines([it("B", 60, 700.5), it("A", 30, 700), it("second", 30, 680), it("1", 100, 700)]);
   assert.deepEqual(lines, ["A B 1", "second"]);
 });
+
+// ---- "Date-first" RAIDO report layout (January 2027 export), synthetic data only ----
+import { buildSyntheticPdf as buildPdf2 } from "./__fixtures__/synthetic-roster-pdf";
+import { syntheticDateFirstRows, syntheticDateFirstStreamLines } from "./__fixtures__/synthetic-roster-datefirst";
+import { isDateFirstRoster } from "./roster-pdf";
+
+const dfExpected = ["YEG-YVR", "YVR-YEG", "YEG-YXX", "YXX-YEG", "YEG-YYZ", "YYZ-YEG"];
+
+test("date-first layout: pdf.js end to end, all legs incl. positioning (FLYXX) deadheads", async () => {
+  const { parsed: x, strategy } = bestParse(await readPdfLineSets(buildPdf2(syntheticDateFirstRows())));
+  assert.ok(strategy);
+  assert.equal(x.periodStart, "2027-01-01");
+  assert.equal(x.periodEnd, "2027-01-31");
+  assert.equal(x.generatedLabel, "23 Dec 04:42");
+  assert.equal(x.ownerEmpNo, "90001");
+  assert.equal(x.ownerName, "Testpilot, Alice");
+  assert.equal(x.base, "YEG");
+  assert.equal(x.skippedRows, 0);
+  assert.deepEqual(x.warnings, []);
+  assert.deepEqual(x.legs.map((l) => l.depIata + "-" + l.arrIata), dfExpected);
+  // Interleaved columns: CI Dep STD Arr STA
+  assert.equal(x.legs[0].depUtc, U(2027, 1, 1, 8, 25, "YEG"));
+  assert.equal(x.legs[0].arrUtc, U(2027, 1, 1, 9, 20, "YVR"));
+  assert.equal(x.legs[0].checkInUtc, U(2027, 1, 1, 7, 25, "YEG"));
+  assert.equal(x.legs[1].depUtc, U(2027, 1, 1, 10, 5, "YVR"));
+  assert.equal(x.legs[1].checkInUtc, null);
+  assert.equal(x.legs[0].crew.length, 3);
+  assert.equal(x.legs[0].acType, "73H");
+  assert.equal(x.legs[0].reg, "C-FTST1");
+  assert.equal(x.legs[0].flightNo, "F8823");
+  assert.equal(x.legs[0].qual, undefined, "the STC column flag J is not a pilot qualifier");
+  // Date carried across the page break; the 28 Jan training rows set the date for the positioning flight.
+  assert.equal(x.legs[4].depUtc, U(2027, 1, 26, 13, 20, "YEG"));
+  assert.equal(x.legs[4].ownDeadhead, true);
+  assert.equal(x.legs[4].flightNo, "FLYXX");
+  assert.equal(x.legs[5].depUtc, U(2027, 1, 28, 19, 0, "YYZ"));
+  assert.equal(x.legs[5].arrUtc, U(2027, 1, 28, 22, 30, "YEG"));
+  assert.equal(x.legs[5].ownDeadhead, true);
+});
+
+test("date-first layout: stream-order lines parse to the same legs", () => {
+  const lines = syntheticDateFirstStreamLines();
+  assert.equal(isDateFirstRoster(lines), true);
+  const x = parseRosterPdfLines(lines);
+  assert.deepEqual(x.legs.map((l) => l.depIata + "-" + l.arrIata), dfExpected);
+  assert.equal(x.skippedRows, 0);
+  assert.equal(x.legs[5].depUtc, U(2027, 1, 28, 19, 0, "YYZ"));
+  assert.equal(x.legs[4].ownDeadhead, true);
+});
+
+test("December layout is not mistaken for the date-first layout", () => {
+  assert.equal(isDateFirstRoster(syntheticRosterLines()), false);
+  assert.equal(parseRosterPdfLines(syntheticRosterLines()).legs.length, 7);
+});

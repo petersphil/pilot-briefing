@@ -51,6 +51,59 @@ export function faaStoreIsLive(r: FaaNotamResponse | null): boolean {
   return !!r.status.baseline && Number.isFinite(last) && Date.now() - last < 15 * 60_000;
 }
 
+/**
+ * Store freshness from status.json (written by the feed on the server).
+ * Returns a warning when the feed is disconnected or has not updated for a while, else null.
+ */
+export const FAA_STORE_STALE_MS = 30 * 60_000;
+
+export function faaStoreHealthWarning(r: FaaNotamResponse | null, now = Date.now()): string | null {
+  if (!r?.status) return null;
+  const st = r.status as FaaNotamResponse["status"] & { updatedAt?: string | null };
+  const stamps = [st.updatedAt, st.lastMsgAt]
+    .map((v) => (v ? Date.parse(v) : NaN))
+    .filter((v) => Number.isFinite(v));
+  const newest = stamps.length ? Math.max(...stamps) : NaN;
+  if (Number.isFinite(newest) && now - newest > FAA_STORE_STALE_MS) {
+    const mins = Math.round((now - newest) / 60_000);
+    const age = mins < 120 ? `${mins} min` : `${Math.round(mins / 60)} h`;
+    return `FAA NOTAM data may be stale: the FAA NOTAM store last updated ${age} ago. Check an official briefing source.`;
+  }
+  if (st.connected === false) {
+    return "FAA NOTAM feed reports it is disconnected; recent FAA NOTAMs may be missing. Check an official briefing source.";
+  }
+  return null;
+}
+
+async function fetchFaaNotamsOnce(
+  url: string,
+  timeoutMs: number
+): Promise<FaaNotamResponse> {
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await nativeAwareFetch(url, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal: ctrl?.signal,
+    });
+    if (!res.ok) {
+      const err = new Error(`FAA NOTAM store HTTP ${res.status}`) as Error & { status?: number };
+      err.status = res.status;
+      throw err;
+    }
+    const data = (await res.json()) as FaaNotamResponse;
+    if (!data || typeof data !== "object" || !data.items) throw new Error("FAA NOTAM store: bad payload");
+    return data;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Fetch the FAA store for the given ICAOs. Retries once on a network error, timeout or 5xx/429;
+ * other HTTP errors (4xx) are not retried.
+ */
 export async function fetchFaaNotams(
   icaos: string[],
   urlOverride?: string,
@@ -61,19 +114,13 @@ export async function fetchFaaNotams(
   const url = `${base}${base.includes("?") ? "&" : "?"}icao=${encodeURIComponent(
     icaos.map((c) => c.toUpperCase()).join(",")
   )}`;
-  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   try {
-    const res = await nativeAwareFetch(url, {
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-      signal: ctrl?.signal,
-    });
-    if (!res.ok) throw new Error(`FAA NOTAM store HTTP ${res.status}`);
-    const data = (await res.json()) as FaaNotamResponse;
-    if (!data || typeof data !== "object" || !data.items) throw new Error("FAA NOTAM store: bad payload");
-    return data;
-  } finally {
-    if (timer) clearTimeout(timer);
+    return await fetchFaaNotamsOnce(url, timeoutMs);
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    const retryable = status === undefined || status >= 500 || status === 429;
+    if (!retryable) throw e;
+    await new Promise((r) => setTimeout(r, 700));
+    return await fetchFaaNotamsOnce(url, timeoutMs);
   }
 }

@@ -1,6 +1,6 @@
 import { lookupIcao } from "./airports";
 import { SERVER_KEY_SENTINEL, isNativeApp, nativeAwareFetch, proxyBase } from "./http";
-import { fetchFaaNotams, type FaaNotamResponse } from "./faa-notams";
+import { faaStoreHealthWarning, fetchFaaNotams, type FaaNotamResponse } from "./faa-notams";
 import { isDepApch } from "./dep-apch";
 import type { NotamGroup, NotamItem } from "./types";
 
@@ -190,14 +190,22 @@ async function fetchNavCanadaNotams(icao: string): Promise<NotamItem[]> {
   url.searchParams.set("alpha", "notam");
   url.searchParams.set("notam_choice", "default");
 
-  const res = await nativeAwareFetch(url.toString(), {
-    headers: {
-      Accept: "application/json",
-      "User-Agent": "Mozilla/5.0",
-      Referer: "https://plan.navcanada.ca/wxrecall/",
-    },
-    cache: "no-store",
-  });
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 12000) : null;
+  let res: Response;
+  try {
+    res = await nativeAwareFetch(url.toString(), {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "Mozilla/5.0",
+        Referer: "https://plan.navcanada.ca/wxrecall/",
+      },
+      cache: "no-store",
+      signal: ctrl?.signal,
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   if (!res.ok) {
     throw new Error(`Nav Canada NOTAM HTTP ${res.status} for ${icao}`);
   }
@@ -363,6 +371,10 @@ export async function fetchNotams(
       faa = null;
       if (!rapidKey) warnings.push(`FAA NOTAM store unavailable: ${(e as Error).message}`);
     }
+  }
+  if (faa) {
+    const stale = faaStoreHealthWarning(faa);
+    if (stale) warnings.push(stale);
   }
   const faaHasAny = (icao: string) => (faa?.items?.[icao]?.length ?? 0) > 0;
 

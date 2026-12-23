@@ -24,6 +24,10 @@ function headersToRecord(headers?: HeadersInit): Record<string, string> {
   return { ...headers };
 }
 
+/** Native (Android) HTTP timeouts, ms. readTimeout resets whenever data arrives. */
+export const NATIVE_CONNECT_TIMEOUT_MS = 10000;
+export const NATIVE_READ_TIMEOUT_MS = 20000;
+
 /**
  * fetch()-compatible helper. On Capacitor native platforms uses CapacitorHttp
  * so requests bypass WebView CORS. Elsewhere uses global fetch.
@@ -59,12 +63,16 @@ export async function nativeAwareFetch(
     data = typeof rest.body === "string" ? rest.body : String(rest.body);
   }
 
+  // Native timeouts: CapacitorHttp ignores AbortSignal, and Android's default is no timeout,
+  // so a stalled connection would otherwise hang the whole briefing.
   const result = await CapacitorHttp.request({
     url,
     method,
     headers,
     data,
     responseType: "text",
+    connectTimeout: NATIVE_CONNECT_TIMEOUT_MS,
+    readTimeout: NATIVE_READ_TIMEOUT_MS,
   });
 
   const body =

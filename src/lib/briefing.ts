@@ -50,7 +50,10 @@ export async function buildBriefing(
       warnings.push(`TAF fetch failed: ${e.message}`);
       return new Map();
     }),
-    fetchNotams(icaos, options),
+    fetchNotams(icaos, options).catch((e: Error) => {
+      warnings.push(`NOTAM fetch failed: ${e.message}`);
+      return { items: new Map<string, never[]>(), source: "none", warnings: [] as string[] };
+    }),
     // All Canadian FIRs, in parallel; partial results if one fails.
     // Skipped when no Canadian airport is briefed (US / Mexico regions): FIRs are Canada-only.
     (resolved.some((a) => isCanadianAirport(a.icao)) ? fetchFirBriefings(resolved) : Promise.resolve([] as FirBriefing[])).catch((e: Error) => {

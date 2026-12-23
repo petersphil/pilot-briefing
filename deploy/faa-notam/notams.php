@@ -1,5 +1,5 @@
 <?php
-// GET ?icao=KJFK[,TJSJ...]  -> FAA SWIM FNS active NOTAMs from the listener store.
+// GET ?icao=KJFK[,TJSJ...]  -> FAA NMS-API active NOTAMs from the sync store (formerly the SWIM FNS listener).
 header('Content-Type: application/json');
 header('Access-Control-Allow-Origin: *');
 header('Cache-Control: no-store');
@@ -9,7 +9,7 @@ $out = array('source' => 'faa-swim-fns', 'status' => array(
   'connected' => $status ? !empty($status['connected']) : false,
   'lastMsgAt' => $status['lastMsgAt'] ?? null, 'active' => $status['active'] ?? 0,
   'updatedAt' => $status['updatedAt'] ?? null, 'startedAt' => $status['startedAt'] ?? null,
-  'baseline' => file_exists("$base/baseline.txt") ? trim(file_get_contents("$base/baseline.txt")) : null,
+  'baseline' => !empty($status['baseline']) ? $status['baseline'] : (file_exists("$base/baseline.txt") ? trim(file_get_contents("$base/baseline.txt")) : null),
 ), 'items' => new stdClass());
 $q = strtoupper($_GET['icao'] ?? '');
 foreach (array_slice(array_filter(explode(',', $q)), 0, 40) as $icao) {
